@@ -1,0 +1,103 @@
+# Making mods for MISERY Mod Hub
+The Hub loads Lua mods from the Workshop, gives each one a settings section on the Settings > Mods page, and shares the UI kit its own mods use. A Hub mod is plain Lua on top of UE4SS 4.0.0; no build step is needed.
+
+## 1. A mod is a folder
+```lua
+HelloHub/
+  misery-mod.lua   manifest (required, at the folder root)
+  main.lua         entry script
+  text.lua         any other modules you require
+```
+**misery-mod.lua** returns a table:
+```lua
+return {
+    id = "HelloHub",            -- unique and permanent: settings and data are keyed by it
+    name = "Hello Hub",         -- shown on the Mods page
+    version = "1.0.0",          -- shown on the Mods page
+    entry = "main.lua",         -- path relative to this folder, default "main.lua"
+    requires = { "MiseryModHub", "SomeOtherMod" },   -- ids loaded before yours
+    workshop = { SomeOtherMod = "1234567890" },      -- optional: Workshop ids shown when a requirement is missing
+    hub = "1.0.0",              -- optional: oldest Hub version your mod works with
+}
+```
+The manifest runs in an empty sandbox, so keep it to plain values.
+
+## 2. When your mod runs
+- The Hub starts once Steam reports subscriptions, usually about a second after launch and at most eight, and loads mods on the game thread.
+- Mods load in dependency order. A mod whose requirement is missing shows **Missing** on the Mods page and loads later if the requirement turns up.
+- Items that finish downloading after launch are picked up: the Hub rescans every 15 seconds for two minutes.
+- A mod that asks for a newer Hub than installed shows **Outdated** and does not run.
+- A script error stops only your mod. It is logged in ue4ss\UE4SS.log as *[MiseryModHub] failed <id>: <error>*, shown as **Error**, and the message appears under the mod on the Mods page.
+- Players can switch your mod off on the Mods page; it then shows **Off** and does not run at the next launch.
+
+## 3. Your environment
+- Your scripts get their own global table: globals you create stay inside your mod. Everything UE4SS provides (FindAllOf, RegisterHook, LoopInGameThreadWithDelay, ...) is readable as usual.
+- **require("name")** looks in your folder first ("a.b" means a\b.lua), then the Hub's shared modules ("MiseryUI", "MiseryModal"), then UE4SS's own modules.
+- **Hub** is the API below.
+
+## 4. The Hub API
+| Member | What it does |
+|---|---|
+| Hub.version, Hub.api | Hub version string and API level (1). |
+| Hub.mod | A copy of your manifest. |
+| Hub.log(message) | Writes *[<your id>] message* to UE4SS.log. |
+| Hub.dataPath(name) | Full path for your own file: %LOCALAPPDATA%\MISERY\Saved\MiseryMods.<id>.<name>. Survives updates and reinstalls. |
+| Hub.settings(schema) | Adds your section to the Mods page and returns a settings handle. |
+| Hub.mods(), Hub.isLoaded(id) | Every known mod with id, name, version, status and enabled; or whether one is loaded. |
+| Hub.ui | The widget-cloning kit (same as require("MiseryUI")). |
+| Hub.modal | The game-style dialog (same as require("MiseryModal")). |
+
+## 5. Settings
+```lua
+local settings = Hub.settings({
+    title = "Hello Hub",                                  -- section heading, default: your mod name
+    { key = "ask", label = "Ask on open", type = "toggle", default = false },
+    { key = "times", label = "Repeat", type = "number", min = 1, max = 5, step = 1, default = 1 },
+    { key = "size", label = "Size", type = "number", min = 0.5, max = 1.5, step = 0.05, default = 1, display = "percent" },
+    { key = "greeting", label = "Greeting", type = "choice", default = "hello",
+      choices = { { value = "hello", label = "Hello" }, { value = "welcome", label = "Welcome back" } } },
+})
+
+print(settings.times)                                     -- current value, always valid
+settings.onChange(function(changedKeys, handle) end)      -- runs within a second of a change
+settings.set("times", 3)                                  -- clamped and saved
+local copy = settings.values()
+```
+Types are **toggle**, **choice** and **number**. Every entry needs a key and a default. Numbers are clamped to min and max; any other invalid stored value falls back to the default.
+
+## 6. UI kit
+The Hub's own mods never hand-build layouts: they copy the game's live widget trees so fonts, textures and spacing match.
+- **Hub.ui.clone(source, outer, options)** copies a widget tree with styles and slots and returns the copy plus a name-to-widget map. Options: *skip* (function: leave a widget out), *hide* (function: copy it hidden), *leaf* (set of names whose children are not copied), *wrap* (name to function that wraps the copy).
+- **find(root, name)**, **treeRoot(userWidget)**, **children(panel)**, **copyStyle(target, source)**, **copySlot(slot, sourceWidget)**, **setText(textBlock, text)**, **fitText(outer, textBlock)** (shrinks long text to fit), **make(outer, "Border")**.
+- **structValue(object, property, kind)** reads a struct only if it is really there. Passing a missing struct into a game function crashes the game, so check first.
+**Hub.modal.open(spec)** shows the game's confirmation dialog, optionally with preset buttons and a slider:
+```lua
+Hub.modal.open({
+    title = "Take", text = "Ammo\nWardrobe", subtitle = "",
+    range = { min = 1, max = 9, value = 9 },              -- omit for a plain yes/no dialog
+    presets = { { label = "ONE", value = 1 }, { label = "ALL", value = 9 } },
+    format = function(value) return value .. " / 9" end,
+    confirm = "Take", cancel = "Cancel",
+    onConfirm = function(value) end, onCancel = function() end,
+})
+```
+Hub.modal.isOpen() and Hub.modal.close() are there too; the Hub handles input while it is open.
+
+## 7. Rules that keep the game stable
+- Never use LoopAsync or run Lua off the game thread; UE4SS 4.0.0 does not lock async Lua, and the game crashes. Use LoopInGameThreadWithDelay, LoopInGameThreadAfterFrames and hooks.
+- Check object:IsValid() before calling anything on a game object. pcall cannot catch the crash from a dead object.
+- On Blueprint functions, the first RegisterHook callback runs after the function returns, and the second never fires.
+- Keep work per frame small: spread scans over several frames and cache what you read.
+- Write files only through Hub.dataPath, never into the game or Workshop folders.
+
+## 8. Test locally
+1. Install the Hub once (Install.cmd in its Workshop folder).
+2. Put your folder in **MISERY\Binaries\Win64\ue4ss\Mods\MiseryModHub\mods\**.
+3. Start the game and check ue4ss\UE4SS.log for *[MiseryModHub] loaded <id>*.
+A local copy wins over a Workshop copy with the same id, so you can test an update while subscribed.
+
+## 9. Publish
+- Upload the mod folder itself as the item content, with misery-mod.lua at its root.
+- On the item page, use Add/Remove Required Items to add **MISERY Mod Hub**, so Steam offers it to your subscribers.
+- Bump the version for each update and never change the id.
+The Hello Hub example covers all of the above in about 50 lines.

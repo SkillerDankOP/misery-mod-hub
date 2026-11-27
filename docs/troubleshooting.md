@@ -1,0 +1,42 @@
+# MISERY Mod Hub: troubleshooting
+Most problems come down to the Hub not being installed, a download not finished, or a game update. Work through the list from the top.
+
+## Find the game and the log
+- In Steam, right-click MISERY, then Manage, then Browse local files.
+- The log is **MISERY\Binaries\Win64\ue4ss\UE4SS.log**. It is rewritten at every launch, so look at it right after the problem happens.
+
+## There is no Mods button in Settings
+1. Open UE4SS.log and search for *[MiseryModHub] START*.
+2. No UE4SS.log at all: UE4SS is not installed or not starting. Run **Install.cmd** from the Hub's Workshop folder (steps on the Hub page).
+3. The log exists but has no *MiseryModHub* line: run Install.cmd again; it only adds what is missing.
+4. *hub core not found*: you are not subscribed to MISERY Mod Hub, or it is still downloading. Subscribe, wait for Steam to finish, restart the game.
+
+## Antivirus removed a file
+UE4SS starts through a file called **dwmapi.dll** next to the game's exe, which some antivirus tools flag. The Hub ships the official UE4SS 4.0.0 release unchanged. Restore the file from quarantine, add an exception for the game folder, and run Install.cmd again.
+
+## The game crashes at start after a game update
+A game update can break UE4SS until it is updated. Run **Uninstall.cmd** from the Hub's Workshop folder to play without mods, and install again once the Hub page reports a fix. Your settings stay where they are.
+
+## What the Mods page tells you
+| Status | Meaning |
+|---|---|
+| On | Loaded and running. |
+| Off | You switched it off. Switch it on and restart. |
+| Restart | You changed On/Off; it applies at the next launch. |
+| Missing | It needs another mod. The line underneath names it, often with its Workshop item number. |
+| Outdated | It needs a newer MISERY Mod Hub. Steam updates the Hub on its own; restart Steam if it does not. |
+| Error | The mod failed to start. The line underneath and UE4SS.log show why; report it to that mod's author. |
+
+## A mod I just subscribed to does not show up
+The Hub checks for finished downloads for two minutes after the game starts. If Steam took longer, restart the game.
+
+## Reset settings
+Close the game and delete **%LOCALAPPDATA%\MISERY\Saved\MiseryMods.settings.txt**. Every mod falls back to its defaults. Other MiseryMods.* files hold mod data such as storage roles; delete those only to wipe that mod's data.
+
+## Remove everything
+1. Run **Uninstall.cmd** from the Hub's Workshop folder. It removes the Hub, and UE4SS too if the Hub installed it.
+2. Unsubscribe from the Hub and its mods.
+3. Optionally delete the MiseryMods.* files in %LOCALAPPDATA%\MISERY\Saved.
+
+## Reporting a bug
+Open an issue on the mod's GitHub page (linked on each Workshop page) or comment on the Workshop page. Attach UE4SS.log from the session where it happened and say which mods were on.

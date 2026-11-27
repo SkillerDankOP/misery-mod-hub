@@ -1,0 +1,42 @@
+# MISERY Mod Hub
+The loader, mod manager and settings menu for MISERY mods. Install it once; every Hub mod you subscribe to loads and updates through the Workshop from then on.
+
+## Install (once)
+1. Subscribe to this item and let it download.
+2. In Steam, right-click MISERY, then Manage, then Browse local files.
+3. Go up two folders to **steamapps**, then open **workshop\content\2119830\(this item's number)**.
+4. Run **Install.cmd**. It finds the game, adds UE4SS 4.0.0 if you don't have it yet, and adds the Hub.
+
+**Uninstall.cmd** in the same folder removes the Hub, and UE4SS too if the installer added it.
+
+## Features
+- **Loader**: loads every subscribed Hub mod in dependency order, including mods that finish downloading after the game starts.
+- **Mod manager**: Settings, then Mods, lists each mod with its version and status. Switch mods on or off; the change applies after a restart.
+- **Settings**: every mod's options on one page, built from the game's own menu widgets. Changes apply within a second.
+- **Self-updating**: the Hub loads its own code from this item, so Workshop updates arrive without reinstalling.
+
+## Hub mods
+- [Storage Overhaul: Sort, Deposit, Base Overview](https://github.com/SkillerDankOP/misery-storage-overhaul)
+- [UI Scale and Fonts](https://github.com/SkillerDankOP/misery-ui-scale-fonts)
+- [Placement Grid](https://github.com/SkillerDankOP/misery-placement-grid)
+
+## For modders
+A Hub mod is a folder with a **misery-mod.lua** manifest and Lua scripts. Each mod gets a **Hub** table: settings on the Mods page, data files, logging, dependencies, and the UI kit these mods use to copy the game's own widgets and show game-style dialogs. Start with the [modding guide](docs/modding.md) and the HelloHub example in the source repo.
+
+## Trouble?
+The [troubleshooting guide](docs/troubleshooting.md) covers a missing Mods button, antivirus, game updates and resets.
+
+## Source and issues
+[github.com/SkillerDankOP/misery-mod-hub](https://github.com/SkillerDankOP/misery-mod-hub)
+
+## Notes
+- Runs next to other UE4SS mods and the Mods Framework; neither loads the other's items.
+- Settings and mod data live in %LOCALAPPDATA%\MISERY\Saved\MiseryMods.*
+- The Workshop item ships the official UE4SS 4.0.0 release by the RE-UE4SS team, under its MIT license (UE4SS-LICENSE.txt).
+
+## Repository layout
+- `core/`: the Hub itself, loaded from the Workshop item at every launch.
+- `bootstrap/`: the small UE4SS mod the installer copies to `ue4ss/Mods/MiseryModHub`.
+- `install/`: `Install.cmd`, `Uninstall.cmd` and the PowerShell script they run.
+- `examples/HelloHub/`: a complete small Hub mod to copy from.
+- `docs/`: the modding and troubleshooting guides.
