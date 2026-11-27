@@ -100,4 +100,4 @@ A local copy wins over a Workshop copy with the same id, so you can test an upda
 - Upload the mod folder itself as the item content, with misery-mod.lua at its root.
 - On the item page, use Add/Remove Required Items to add **MISERY Mod Hub**, so Steam offers it to your subscribers.
 - Bump the version for each update and never change the id.
-The Hello Hub example covers all of the above in about 50 lines.
+The HelloHub example in the Hub's source repo ({repo}, folder examples/HelloHub) covers all of the above in about 50 lines.
