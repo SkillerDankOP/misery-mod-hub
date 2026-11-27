@@ -4,7 +4,7 @@ The loader, mod manager and settings menu for MISERY mods. Install it once; ever
 ## Install (once)
 1. Subscribe to this item and let it download.
 2. In Steam, right-click MISERY, then Manage, then Browse local files.
-3. Go up two folders to **steamapps**, then open **workshop\content\2119830\(this item's number)**.
+3. Go up two folders to **steamapps**, then open **workshop\content\2119830\3847015797**.
 4. Run **Install.cmd**. It finds the game, adds UE4SS 4.0.0 if you don't have it yet, and adds the Hub.
 
 **Uninstall.cmd** in the same folder removes the Hub, and UE4SS too if the installer added it.
@@ -16,9 +16,9 @@ The loader, mod manager and settings menu for MISERY mods. Install it once; ever
 - **Self-updating**: the Hub loads its own code from this item, so Workshop updates arrive without reinstalling.
 
 ## Hub mods
-- [Storage Overhaul: Sort, Deposit, Base Overview](https://github.com/SkillerDankOP/misery-storage-overhaul)
-- [UI Scale and Fonts](https://github.com/SkillerDankOP/misery-ui-scale-fonts)
-- [Placement Grid](https://github.com/SkillerDankOP/misery-placement-grid)
+- [Storage Overhaul: Sort, Deposit, Base Overview](https://steamcommunity.com/sharedfiles/filedetails/?id=3847015855)
+- [UI Scale and Fonts](https://steamcommunity.com/sharedfiles/filedetails/?id=3847015899)
+- [Placement Grid](https://steamcommunity.com/sharedfiles/filedetails/?id=3847015938)
 
 ## For modders
 A Hub mod is a folder with a **misery-mod.lua** manifest and Lua scripts. Each mod gets a **Hub** table: settings on the Mods page, data files, logging, dependencies, and the UI kit these mods use to copy the game's own widgets and show game-style dialogs. Start with the [modding guide](docs/modding.md) and the HelloHub example in the source repo.
@@ -40,3 +40,6 @@ The [troubleshooting guide](docs/troubleshooting.md) covers a missing Mods butto
 - `install/`: `Install.cmd`, `Uninstall.cmd` and the PowerShell script they run.
 - `examples/HelloHub/`: a complete small Hub mod to copy from.
 - `docs/`: the modding and troubleshooting guides.
+
+## Steam Workshop
+[MISERY Mod Hub](https://steamcommunity.com/sharedfiles/filedetails/?id=3847015797)
