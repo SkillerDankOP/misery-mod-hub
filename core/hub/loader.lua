@@ -111,14 +111,36 @@ function Loader.setEnabled(id, enabled)
     Settings.writeFile(Settings.dataPath(DISABLED_FILE), table.concat(lines, "\n") .. "\n")
 end
 
+local function homeDirectory(name)
+    local ok, directories = pcall(IterateGameDirectories)
+    local folder = ok and directories and directories.Game
+    for _, step in ipairs({ "Binaries", "Win64", "ue4ss", "Mods", "MiseryModHub", name }) do
+        folder = type(folder) == "table" and folder[step] or nil
+    end
+    return type(folder) == "table" and folder or nil
+end
+
+function Loader.homeFiles(home, name, extensions)
+    local wanted = {}
+    for _, extension in ipairs(extensions or {}) do wanted[extension:lower()] = true end
+    local found = {}
+    local folder = homeDirectory(name)
+    local ok, files = pcall(function() return folder and folder.__files end)
+    for _, file in ipairs(ok and type(files) == "table" and files or {}) do
+        local fileName = tostring(file.__name or "")
+        local extension = (fileName:match("%.([^.]+)$") or ""):lower()
+        if fileName ~= "" and (next(wanted) == nil or wanted[extension]) then
+            found[#found + 1] = { name = fileName, path = home .. "\\" .. name .. "\\" .. fileName }
+        end
+    end
+    table.sort(found, function(a, b) return a.name:lower() < b.name:lower() end)
+    return found
+end
+
 function Loader.localFolders(home)
     local folders = {}
-    local ok, directories = pcall(IterateGameDirectories)
-    local mods = ok and directories and directories.Game
-    for _, step in ipairs({ "Binaries", "Win64", "ue4ss", "Mods", "MiseryModHub", "mods" }) do
-        mods = type(mods) == "table" and mods[step] or nil
-    end
-    if type(mods) ~= "table" then return folders end
+    local mods = homeDirectory("mods")
+    if not mods then return folders end
     for name, entry in pairs(mods) do
         if type(entry) == "table" and type(name) == "string" and name:sub(1, 2) ~= "__" then
             folders[#folders + 1] = home .. "\\mods\\" .. name

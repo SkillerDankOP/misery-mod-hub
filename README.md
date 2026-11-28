@@ -23,6 +23,7 @@ The loader, mod manager and settings menu for MISERY mods. Install it once; ever
 - [UI Scale and Fonts](https://steamcommunity.com/sharedfiles/filedetails/?id=3847015899)
 - [Placement Grid](https://steamcommunity.com/sharedfiles/filedetails/?id=3847015938)
 - [Survival Info: Crops, Fuel, Item Details](https://steamcommunity.com/sharedfiles/filedetails/?id=3847287835)
+- [Map and Compass: Mini-map, Waypoints, Base](https://steamcommunity.com/sharedfiles/filedetails/?id=3847362725)
 
 ## For modders
 A Hub mod is a folder with a **misery-mod.lua** manifest and Lua scripts. Each mod gets a **Hub** table: settings on the Mods page (including rebindable keys and buttons), translations, data files, logging, dependencies, a hot reload key for local testing, and the UI kit these mods use to copy the game's own widgets and show game-style dialogs. Start with the [modding guide](docs/modding.md) and the HelloHub example in the source repo; NewMod.cmd next to it copies the example under your own id. Coming from the Mods Framework? The [porting guide](docs/porting.md) walks through the move.

@@ -1,6 +1,6 @@
 local context = ...
 
-local HUB_API = 2
+local HUB_API = 3
 local RESCAN_SECONDS, RESCAN_LIMIT, UPDATE_CHECK_SECONDS = 15, 8, 120
 
 local function log(message) print("[MiseryModHub] " .. message .. "\n") end
@@ -49,6 +49,7 @@ local function makeApi(record)
     }
     function api.log(message) print("[" .. record.id .. "] " .. tostring(message) .. "\n") end
     function api.dataPath(name) return Settings.dataPath(record.id .. "." .. name) end
+    function api.userFiles(folder, extensions) return Loader.homeFiles(context.home, folder, extensions) end
     api.language = Lang.code
     api.translate = Lang.translate
     function api.settings(schema) return Settings.register(record.id, record.name, schema) end
@@ -56,6 +57,11 @@ local function makeApi(record)
     function api.isLoaded(id)
         local other = Loader.get(id)
         return other ~= nil and other.status == "loaded"
+    end
+    function api.share(value) record.shared = value end
+    function api.shared(id)
+        local other = Loader.get(id)
+        if other ~= nil and other.status == "loaded" then return other.shared end
     end
     return api
 end

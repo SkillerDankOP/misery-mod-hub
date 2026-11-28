@@ -83,6 +83,7 @@ if (Test-Path -LiteralPath (Join-Path $ue4ss 'UE4SS.dll')) {
 }
 
 New-Item -ItemType Directory -Force -Path (Join-Path $hub 'Scripts') | Out-Null
+New-Item -ItemType Directory -Force -Path (Join-Path $hub 'fonts') | Out-Null
 Copy-Item -LiteralPath (Join-Path $payload 'bootstrap\main.lua') -Destination (Join-Path $hub 'Scripts\main.lua') -Force
 Set-Content -LiteralPath (Join-Path $hub 'enabled.txt') -Value ''
 Write-Host "MISERY Mod Hub installed into $win64"

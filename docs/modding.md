@@ -39,13 +39,15 @@ The manifest runs in an empty sandbox, so keep it to plain values.
 ## 4. The Hub API
 | Member | What it does |
 |---|---|
-| Hub.version, Hub.api | Hub version string and API level (2). |
+| Hub.version, Hub.api | Hub version string and API level (3). |
 | Hub.mod | A copy of your manifest. |
 | Hub.log(message) | Writes *[<your id>] message* to UE4SS.log and the Mod log. |
 | Hub.dataPath(name) | Full path for your own file: %LOCALAPPDATA%\MISERY\Saved\MiseryMods.<id>.<name>. Survives updates and reinstalls. |
+| Hub.userFiles(folder, extensions) | Files the player put in ue4ss\Mods\MiseryModHub\<folder>, as a list of {name, path}; extensions such as {"ttf"} filter them. Read-only; API level 3. |
 | Hub.settings(schema) | Adds your section to the Mods page and returns a settings handle. |
 | Hub.onUnload(fn) | Runs fn before a hot reload; remove widgets and components your mod created. |
 | Hub.mods(), Hub.isLoaded(id) | Every known mod with id, name, version, status and enabled; or whether one is loaded. |
+| Hub.share(value), Hub.shared(id) | Offer a table to other mods, or get the one a loaded mod offered (nil otherwise). API level 3. |
 | Hub.ui | The widget-cloning kit (same as require("MiseryUI")). |
 | Hub.modal | The game-style dialog (same as require("MiseryModal")). |
 
