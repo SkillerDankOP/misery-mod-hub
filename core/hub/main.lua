@@ -1,6 +1,5 @@
 local context = ...
 
-local HUB_VERSION = "1.0.0"
 local HUB_API = 1
 local RESCAN_SECONDS, RESCAN_LIMIT = 15, 8
 
@@ -27,6 +26,7 @@ local Settings = coreRequire("settings")
 local MiseryUI = coreRequire("MiseryUI")
 local MiseryModal = coreRequire("MiseryModal")
 local Loader = coreRequire("loader")
+local HUB_VERSION = assert(Loader.readManifest(context.core), "hub manifest unreadable").version
 Loader.hubVersion = HUB_VERSION
 Loader.libraries.MiseryUI = MiseryUI
 Loader.libraries.MiseryModal = MiseryModal
