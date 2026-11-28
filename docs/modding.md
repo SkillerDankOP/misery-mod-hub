@@ -51,6 +51,11 @@ The manifest runs in an empty sandbox, so keep it to plain values.
 | Hub.ui | The widget-cloning kit (same as require("MiseryUI")). |
 | Hub.modal | The game-style dialog (same as require("MiseryModal")). |
 
+**Data other mods share** (check for nil: the mod may not be installed):
+- **Hub.shared("MiseryMap")**: *addMarker(key, {X, Y, Z}, label, {R, G, B})* puts a marker on the compass and mini-map, *removeMarker(key)* takes it away. Markers last until removed or until Map and Compass reloads; up to 64.
+- **Hub.shared("MiseryStorage")**: *containers(radiusMeters)* lists nearby storage with key, name, role, distance and an *items()* function; *item(id)* gives name, category, weight and maxStack; *places()* lists named or role-marked containers with their position. Read-only. A container scan takes milliseconds, so call it from a button or every few seconds, not every frame.
+HelloHub's last two buttons use both.
+
 ## 5. Settings
 ```lua
 local settings = Hub.settings({
@@ -112,6 +117,7 @@ Hub.modal.isOpen() and Hub.modal.close() are there too; the Hub handles input wh
 - Never use LoopAsync or run Lua off the game thread; UE4SS 4.0.0 does not lock async Lua, and the game crashes. Use LoopInGameThreadWithDelay, LoopInGameThreadAfterFrames and hooks.
 - Check object:IsValid() before calling anything on a game object. pcall cannot catch the crash from a dead object.
 - On Blueprint functions, the first RegisterHook callback runs after the function returns, and the second never fires.
+- Returning true does not stop LoopInGameThreadWithDelay or LoopInGameThreadAfterFrames. Keep the handle they return and call CancelDelayedAction(handle) from inside the callback.
 - Keep work per frame small: spread scans over several frames and cache what you read.
 - Write files only through Hub.dataPath, never into the game or Workshop folders.
 
@@ -127,3 +133,27 @@ A local copy wins over a Workshop copy with the same id, so you can test an upda
 - On the item page, use Add/Remove Required Items to add **MISERY Mod Hub**, so Steam offers it to your subscribers.
 - Bump the version for each update and never change the id.
 The HelloHub example in the Hub's source repo ({repo}, folder examples/HelloHub) covers all of the above in about 50 lines. Moving a Mods Framework mod over? See the {guide:porting}.
+
+## 10. Game reference
+What the Hub's own mods rely on, all read through UE4SS. Struct fields carry the game's Blueprint suffixes; copy them exactly.
+- **Player**: FindAllOf("BP_PlayerInventory_C"), skipping the Default__ object. Fields: SGKCharacter (the pawn, BP_SGKMasterCharacter_C), PlayerHUD (BP_InventoryHUD_C, whose root canvas HUDCanvasPanel takes extra HUD widgets), InventoryOpen. The view direction is pawn:GetController():GetControlRotation().
+- **Save slot**: FindFirstOf("BP_SaveSystem_C").SlotName; keep per-save files apart with it.
+- **Containers**: BP_MasterInventory_C components. Player-built storage has an owner that IsA BP_MasterStorageBuildPart_C. InventoryDetails holds the grid width and name; Inventory is an array of cell structs.
+- **Moving items**: player:ServerMoveItem(fromSlot, toSlot, rotated, split, 0) goes through the game's own action, so it is safe in co-op; split moves half a stack, rounded down. Never write inventory arrays directly.
+- **Item catalog**: FindFirstOf("BP_SGKGameInstance_C"): CachedItemIDToDetailsIndex maps an item id to a row of CachedItemDetails. MaxStack only counts when AllowStacking is true. Reading all rows takes about 14 ms, so spread it over frames.
+- **Recipes**: DataTables /Game/SurvivalGameKitV2/Blueprints/Items/MasterLists/MasterCraftingRecipeList and MasterCookingList, read with ForEachRow.
+- **Stoves, smelters and planters**: BP_CookingComponent_C. CookingSlots counts each slot's Time down; SwitchedOn, RequireFuel and FuelItems describe fuel (planters take Ash or Poop).
+- **What the player looks at**: the visible BP_ItemName_C plate's LastActor.
+- **Death**: BP_SGKMasterCharacter_C:OnDied also fires for NPCs; compare the character with the player's pawn.
+```lua
+cell:      Occupied_7_0F396F8C4E8A3B8E24C3BF9D4E366AAC, RootIndex_4_31C49987405FF01267287D9E3381FC5E,
+           SelfIndex_2_277281E743D41F5A7B4963B58ABB6819, Item_10_95D912F14C7740665FD844AF7EA87327
+item:      ID_2_84C2CB8945979246059C568DCD463423, Amount_5_62DB2267439500D86A52E0B2266494D2,
+           Rotated_18_66B00C8648A7E3BEB56C4282929D015D
+details:   ContainerColumns_14_F97E5A5744D6545EC3C5FD967C512BF1, ContainerName_12_EE9C9F0B4A29370B9E8EF09A188E8C15
+slot:      { InvComponent_5_A1D58E004822DA933B61B28C627EDF23 = inventory, Index_4_ABD9C3F64229CF5D88D6FC8CCDD577B6 = cell }
+item row:  Name_126_D03100674B3BD75EEF9FD9A1E4F9CC34, Weight_7_794436A247BB7BC85C7BF3BC8B1D13BA,
+           MaxStack_18_C57243124FFDE0AB28797AA6F2C1E5F5, AllowStacking_48_02CFD0D74B05709E8E432E824709C714
+cooking:   ItemID_12_BF71A7764CB5AA9C7414C8B6682828FC, Time_6_51E1F19A4EC9904979CC80B79F2EEE7B
+```
+Storage Overhaul (storage_core.lua) and Survival Info (data.lua) in their public repos show each of these in working code.

@@ -3,7 +3,7 @@ Most problems come down to the Hub not being installed, a download not finished,
 
 ## Find the game and the log
 - In Steam, right-click MISERY, then Manage, then Browse local files.
-- The log is **MISERY\Binaries\Win64\ue4ss\UE4SS.log**. It is rewritten at every launch, so look at it right after the problem happens.
+- The log is **MISERY\Binaries\Win64\ue4ss\UE4SS.log**, or in the MISERY UE4SS item's ue4ss folder if you use that. It is rewritten at every launch, so look at it right after the problem happens. The UE4SS log button under MISERY Mod Hub on the Mods page opens it.
 
 ## There is no Mods button in Settings
 1. Open UE4SS.log and search for *[MiseryModHub] START*.
@@ -25,6 +25,7 @@ A game update can break UE4SS until it is updated. Run **Uninstall.cmd** from th
 | Restart | You changed On/Off; it applies at the next launch. |
 | Missing | It needs another mod. The line underneath names it, often with its Workshop item number. |
 | Outdated | It needs a newer MISERY Mod Hub. Steam updates the Hub on its own; restart Steam if it does not. |
+| Elsewhere | Something else already runs this mod: Mods Framework, or a copy of the mod in ue4ss\Mods. Remove that to run it through the Hub. |
 | Error | The mod failed to start. The line underneath and the Mod log on the same page show why; report it to that mod's author. |
 
 ## A mod I just subscribed to does not show up

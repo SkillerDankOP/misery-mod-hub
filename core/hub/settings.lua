@@ -194,6 +194,13 @@ function Settings.press(record, key)
     end
 end
 
+function Settings.pressById(id, key)
+    local record = registry[id]
+    if not record or not record.pressers[key] then return false end
+    Settings.press(record, key)
+    return true
+end
+
 function Settings.dispatchKey(combo)
     for _, id in ipairs(order) do
         local record = registry[id]

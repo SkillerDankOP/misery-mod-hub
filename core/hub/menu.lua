@@ -147,7 +147,7 @@ local function resetAccessor(record)
     }
 end
 
-local STATUS_TEXT = { loaded = "On", disabled = "Off", error = "Error", pending = "Missing", outdated = "Outdated" }
+local STATUS_TEXT = { loaded = "On", disabled = "Off", error = "Error", pending = "Missing", outdated = "Outdated", external = "Elsewhere" }
 local DETAIL_LIMIT = 160
 
 local function problemText(record)
@@ -438,6 +438,8 @@ local function fillRows(template)
             pcall(addDetailRow, template, T("%s downloaded; restart the game to use it", record.update))
         elseif record.problem and record.status ~= "loaded" then
             pcall(addDetailRow, template, problemText(record))
+        elseif record.overlap then
+            pcall(addDetailRow, template, record.overlap, SEVERITY_COLORS.warning)
         end
     end
     pcall(addSettingRow, template, logAccessor())
@@ -613,13 +615,19 @@ end
 
 local function tick()
     state.frame = state.frame + 1
+    if valid(state.menu) and not state.open and state.frame % 30 == 0 and try(function() return state.menu:IsInViewport() end) ~= true then
+        state.menu = nil
+    end
     if not valid(state.menu) then
         state.scanTick = state.scanTick + 1
         if state.scanTick % 30 ~= 0 then return end
         local menu = findMenu()
         if not menu then return end
         state.menu = menu
-        state.button, state.buttonAddress, state.page, state.rowsBox, state.open, state.rows = nil, nil, nil, nil, false, {}
+        if address(menu) ~= state.menuAddress then
+            state.menuAddress = address(menu)
+            state.button, state.buttonAddress, state.page, state.rowsBox, state.open, state.rows = nil, nil, nil, nil, false, {}
+        end
     end
     settlePendingRestore()
     if valid(state.button) then

@@ -22,7 +22,7 @@ local function coreRequire(name)
 end
 coreEnv.require = coreRequire
 
-coreRequire("logbook")
+local Logbook = coreRequire("logbook")
 local Settings = coreRequire("settings")
 local MiseryUI = coreRequire("MiseryUI")
 local MiseryModal = coreRequire("MiseryModal")
@@ -70,6 +70,15 @@ local function addWorkshop(folders)
     for _, folder in ipairs(folders or {}) do Loader.add(folder, "workshop") end
 end
 
+local function devWorkshopFolders()
+    local folders = {}
+    for line in (Settings.readFile(context.core .. "\\dev.txt") or ""):gmatch("[^\r\n]+") do
+        local folder = line:match("^workshop=(.+)$")
+        if folder then folders[#folders + 1] = folder end
+    end
+    return folders
+end
+
 local localFolders = Loader.localFolders(context.home)
 local languages = {}
 for _, choice in ipairs(Lang.choices) do languages[#languages + 1] = { value = choice.value, label = T(choice.label) } end
@@ -77,16 +86,65 @@ local hubSchema = {
     title = "MISERY Mod Hub",
     { key = "language", label = T("Language"), type = "choice", default = "auto", choices = languages, restart = true },
     { key = "openLog", label = T("UE4SS log"), type = "button", text = T("Open") },
+    { key = "diagnostics", label = T("Report for bug reports"), type = "button", text = T("Save") },
 }
 if #localFolders > 0 then
     table.insert(hubSchema, { key = "reloadKey", label = T("Reload local mods"), type = "keybind", default = "" })
     table.insert(hubSchema, { key = "reloadNow", label = T("Reload local mods now"), type = "button", text = T("Reload") })
 end
 local hubSettings = Settings.register(Loader.hubId, "MISERY Mod Hub", hubSchema)
+local function ue4ssFolder()
+    local win64 = context.home:match("^(.*)\\UE4SSMods\\[^\\]+$")
+    local target = win64 and (Settings.readFile(win64 .. "\\override.txt") or ""):match("^%s*(.-)%s*$")
+    if target and target ~= "" then
+        if not target:match("^%a:") then target = win64 .. "\\" .. target end
+        return Loader.normalize(target)
+    end
+    return context.home:match("^(.*)\\Mods\\[^\\]+$")
+end
+
 hubSettings.onPress("openLog", function()
-    local root = context.home:match("^(.*)\\Mods\\[^\\]+$")
+    local root = ue4ssFolder()
     if root then os.execute('start "" "' .. root .. '\\UE4SS.log"') end
 end)
+
+local DIAGNOSTICS_FILE, DIAGNOSTICS_LOG_LINES = "hub.diagnostics.txt", 80
+
+local function diagnostics()
+    local lines = {
+        "MISERY Mod Hub diagnostics, " .. os.date("%Y-%m-%d %H:%M"),
+        "Hub " .. HUB_VERSION .. ", API " .. HUB_API .. ", language " .. tostring(Lang.code),
+        "Hub install: " .. context.home,
+        "Hub core: " .. context.core,
+        "UE4SS: " .. tostring(ue4ssFolder()) .. (Loader.externalUe4ss() and " (override.txt, e.g. MISERY UE4SS)" or ""),
+        "Mods Framework installed: " .. (Loader.frameworkActive() and "yes" or "no"),
+        "",
+        "Mods (name | id | version | source | status | enabled | problem):",
+    }
+    for _, record in ipairs(Loader.list()) do
+        lines[#lines + 1] = string.format("  %s | %s | %s | %s | %s | %s | %s", record.name, record.id, record.version, record.source,
+            record.status, record.enabled and "on" or "off", tostring(record.problem or record.overlap or ""))
+    end
+    lines[#lines + 1] = ""
+    lines[#lines + 1] = "Game functions hooked by more than one mod:"
+    for _, line in ipairs(Loader.sharedHooks()) do lines[#lines + 1] = "  " .. line end
+    lines[#lines + 1] = ""
+    lines[#lines + 1] = "Mod log, newest first:"
+    for _, entry in ipairs(Logbook.recent(DIAGNOSTICS_LOG_LINES)) do
+        lines[#lines + 1] = string.format("  %s %s [%s] %s", entry.time, entry.severity, entry.source, entry.text)
+    end
+    local text = table.concat(lines, "\n") .. "\n"
+    local profile = os.getenv("USERPROFILE")
+    if profile and profile ~= "" then
+        text = text:gsub(profile:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0"), "%%USERPROFILE%%")
+    end
+    local path = Settings.dataPath(DIAGNOSTICS_FILE)
+    if Settings.writeFile(path, text) then
+        log("diagnostics saved to " .. path)
+        os.execute('start "" notepad "' .. path .. '"')
+    end
+end
+hubSettings.onPress("diagnostics", diagnostics)
 if #localFolders > 0 then
     local function reload()
         local loaded, total = Loader.reload(context.home, makeApi)
@@ -98,6 +156,7 @@ end
 Loader.checkCrash()
 for _, folder in ipairs(localFolders) do Loader.add(folder, "local") end
 addWorkshop(context.workshop)
+addWorkshop(devWorkshopFolders())
 Loader.loadPending(makeApi)
 
 coreEnv.Hub = { version = HUB_VERSION, settings = Settings, loader = Loader, ui = MiseryUI }
@@ -114,6 +173,16 @@ LoopInGameThreadWithDelay(RESCAN_SECONDS * 1000, function()
     Loader.loadPending(makeApi)
 end)
 LoopInGameThreadWithDelay(1000, function() pcall(Settings.poll) end)
+if Settings.readFile(context.core .. "\\dev.txt") then
+    local commandPath = Settings.dataPath("hub.command.txt")
+    LoopInGameThreadWithDelay(500, function()
+        local command = Settings.readFile(commandPath)
+        if not command then return end
+        os.remove(commandPath)
+        local id, key = command:match("^%s*press%s+([%w_]+)%s+([%w_]+)")
+        log(string.format("dev command %q: %s", command:gsub("%s+$", ""), id and tostring(Settings.pressById(id, key)) or "unknown"))
+    end)
+end
 LoopInGameThreadWithDelay(UPDATE_CHECK_SECONDS * 1000, function() pcall(Loader.checkUpdates, context.core, HUB_VERSION) end)
 LoopInGameThreadAfterFrames(1, function()
     if MiseryModal.isOpen() then pcall(MiseryModal.poll) end

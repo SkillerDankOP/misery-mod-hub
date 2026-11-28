@@ -46,10 +46,135 @@ local function settleStrike(id)
     end
 end
 
+local BRIDGE_FILE, BRIDGE_FORMAT, FRAMEWORK = "misery-ue4ss-bridge.txt", "1", "Mods Framework"
+
+local function spaced(name)
+    return (name:gsub("(%l)(%u)", "%1 %2"):gsub("(%a)(%d)", "%1 %2"):gsub("[_%-]+", " "))
+end
+
+local function bridgeManifest(folder)
+    local text = Settings.readFile(folder .. "\\" .. BRIDGE_FILE)
+    if not text then return nil end
+    local fields = {}
+    for key, value in text:gmatch("([%w_]+)%s*=%s*([^\r\n]*)") do fields[key] = value:match("^(.-)%s*$") end
+    if fields.format ~= BRIDGE_FORMAT then return nil, FRAMEWORK .. " format " .. tostring(fields.format) .. " is not supported" end
+    local entry = fields.entry or ""
+    if entry == "" or entry:find("..", 1, true) or entry:find(":", 1, true) or entry:find("^[/\\]") then
+        return nil, FRAMEWORK .. " entry is not a path inside the item"
+    end
+    local name = entry:match("^Mods[/\\]([^/\\]+)[/\\]") or folder:match("([^\\/]+)$")
+    return {
+        id = "MF_" .. name:gsub("[^%w_]", "_"), name = spaced(name), version = "MF", entry = entry,
+        requires = {}, workshop = {}, legacy = FRAMEWORK,
+    }
+end
+
+local UE4SS = "UE4SS"
+local PLAIN_CACHE, UNSAFE_PATH = "hub.ue4ss-items.txt", "[\"%%!&|<>^]"
+local GENERIC_FOLDERS = { content = true, mod = true, mods = true, src = true, files = true }
+local plainNames = nil
+
+local function loadPlainNames()
+    if plainNames then return plainNames end
+    plainNames = {}
+    for line in (Settings.readFile(Settings.dataPath(PLAIN_CACHE)) or ""):gmatch("[^\r\n]+") do
+        local folder, name = line:match("^(.-)|(.*)$")
+        if folder then plainNames[folder] = name end
+    end
+    return plainNames
+end
+
+local function savePlainNames()
+    local lines = {}
+    for folder, name in pairs(plainNames) do lines[#lines + 1] = folder .. "|" .. name end
+    table.sort(lines)
+    Settings.writeFile(Settings.dataPath(PLAIN_CACHE), table.concat(lines, "\n") .. "\n")
+end
+
+local function subfolders(folder)
+    if folder:find(UNSAFE_PATH) then return {} end
+    local ok, pipe = pcall(io.popen, 'dir /b /ad "' .. folder .. '" 2>nul', "r")
+    if not ok or not pipe then return {} end
+    local names = {}
+    for line in pipe:lines() do
+        if line ~= "" then names[#names + 1] = line end
+    end
+    pipe:close()
+    return names
+end
+
+local function plainEntry(folder, name)
+    return name ~= "" and Settings.readFile(folder .. "\\" .. name .. "\\Scripts\\main.lua") ~= nil
+end
+
+local function plainManifest(folder)
+    local names = loadPlainNames()
+    local name = names[folder]
+    if name == nil or (name ~= "" and not plainEntry(folder, name)) then
+        name = ""
+        for _, candidate in ipairs(subfolders(folder)) do
+            if plainEntry(folder, candidate) then
+                name = candidate
+                break
+            end
+        end
+        names[folder] = name
+        savePlainNames()
+    end
+    if name == "" then return nil end
+    local label = name
+    if GENERIC_FOLDERS[name:lower()] then
+        local source = (Settings.readFile(folder .. "\\workshop.vdf") or ""):match('"contentfolder"%s*"([^"]+)"')
+        label = source and source:match("([^\\/]+)[\\/]*$") or folder:match("([^\\/]+)$") or name
+    end
+    return {
+        id = "UE4SS_" .. label:gsub("[^%w_]", "_"), name = spaced(label), version = UE4SS, entry = name .. "/Scripts/main.lua",
+        requires = {}, workshop = {}, legacy = UE4SS, folderName = name,
+    }
+end
+
+local function gameFiles(steps)
+    local ok, directories = pcall(IterateGameDirectories)
+    local folder = ok and directories and directories.Game
+    for _, step in ipairs(steps) do folder = type(folder) == "table" and folder[step] or nil end
+    local files = type(folder) == "table" and folder.__files or nil
+    local found = {}
+    for _, file in ipairs(type(files) == "table" and files or {}) do found[tostring(file.__name or ""):lower()] = true end
+    return found, type(folder) == "table" and folder or nil
+end
+
+local externalFound = nil
+
+function Loader.externalUe4ss()
+    if externalFound == nil then externalFound = gameFiles({ "Binaries", "Win64" })["override.txt"] == true end
+    return externalFound
+end
+
+function Loader.installedInUe4ss(name)
+    local files = gameFiles({ "Binaries", "Win64", "ue4ss", "Mods", name })
+    return files["enabled.txt"] == true
+end
+
+local frameworkFound = nil
+
+function Loader.frameworkActive()
+    if frameworkFound == nil then frameworkFound = Loader.findFramework() end
+    return frameworkFound
+end
+
+function Loader.findFramework()
+    return Loader.installedInUe4ss("MiseryWorkshopBridge")
+end
+
 function Loader.readManifest(folder)
     local path = folder .. "\\" .. Loader.manifest
     local text = Settings.readFile(path)
-    if not text then return nil end
+    if not text then
+        local manifest, problem = bridgeManifest(folder)
+        if manifest or problem then return manifest, problem end
+        if Loader.externalUe4ss() then return nil end
+        return plainManifest(folder)
+    end
     local chunk, why = load(text, "@" .. path, "t", {})
     if not chunk then return nil, why end
     local ok, manifest = pcall(chunk)
@@ -111,20 +236,41 @@ function Loader.setEnabled(id, enabled)
     Settings.writeFile(Settings.dataPath(DISABLED_FILE), table.concat(lines, "\n") .. "\n")
 end
 
-local function homeDirectory(name)
+function Loader.normalize(path)
+    local parts = {}
+    for part in tostring(path):gsub("/", "\\"):gmatch("[^\\]+") do
+        if part == ".." then
+            if #parts > 1 then table.remove(parts) end
+        elseif part ~= "." then
+            parts[#parts + 1] = part
+        end
+    end
+    return table.concat(parts, "\\")
+end
+
+function Loader.gameFolder(path)
     local ok, directories = pcall(IterateGameDirectories)
-    local folder = ok and directories and directories.Game
-    for _, step in ipairs({ "Binaries", "Win64", "ue4ss", "Mods", "MiseryModHub", name }) do
+    local game = ok and directories and directories.Game
+    if type(game) ~= "table" then return nil end
+    local root = Loader.normalize(game.__absolute_path or "")
+    local target = Loader.normalize(path)
+    if root == "" or target:lower():sub(1, #root + 1) ~= root:lower() .. "\\" then return nil end
+    local folder = game
+    for step in target:sub(#root + 2):gmatch("[^\\]+") do
         folder = type(folder) == "table" and folder[step] or nil
     end
     return type(folder) == "table" and folder or nil
+end
+
+local function homeDirectory(home, name)
+    return Loader.gameFolder(home .. "\\" .. name)
 end
 
 function Loader.homeFiles(home, name, extensions)
     local wanted = {}
     for _, extension in ipairs(extensions or {}) do wanted[extension:lower()] = true end
     local found = {}
-    local folder = homeDirectory(name)
+    local folder = homeDirectory(home, name)
     local ok, files = pcall(function() return folder and folder.__files end)
     for _, file in ipairs(ok and type(files) == "table" and files or {}) do
         local fileName = tostring(file.__name or "")
@@ -139,7 +285,7 @@ end
 
 function Loader.localFolders(home)
     local folders = {}
-    local mods = homeDirectory("mods")
+    local mods = homeDirectory(home, "mods")
     if not mods then return folders end
     for name, entry in pairs(mods) do
         if type(entry) == "table" and type(name) == "string" and name:sub(1, 2) ~= "__" then
@@ -237,6 +383,16 @@ local function environment(record, api)
     env.Hub = api
     local life = track(record, env)
     function api.onUnload(fn) life.cleanups[#life.cleanups + 1] = fn end
+    if record.manifest.legacy then
+        env.LoopAsync = function(delay, callback)
+            local handle
+            handle = env.LoopInGameThreadWithDelay(delay, function()
+                if callback() == true and handle then pcall(CancelDelayedAction, handle) end
+            end)
+            return handle
+        end
+        env.ExecuteAsync = function(callback) return env.ExecuteInGameThread(callback) end
+    end
     local cache = {}
     env.require = function(name)
         local library = Loader.libraries[name]
@@ -274,13 +430,62 @@ local function satisfied(record)
     return true
 end
 
+local OVERLAPS = {
+    { reason = "both sort inventories", ids = { "MiseryStorage", "MF_AutoSortInventory", "UE4SS_AutoSortInventory" } },
+    { reason = "both draw survival stats on the HUD", ids = { "MF_StatusBars", "UE4SS_HUD_Stats_Scanner", "UE4SS_ClassicTrailerHUD" } },
+    { reason = "both change how fast hunger and thirst drain", ids = { "MF_SlowerNeeds25", "MF_SlowerNeeds50", "MF_SlowerNeeds75" } },
+}
+
+function Loader.findOverlaps()
+    for _, record in ipairs(records) do record.overlap = nil end
+    for _, group in ipairs(OVERLAPS) do
+        local active = {}
+        for _, id in ipairs(group.ids) do
+            local record = byId[id]
+            if record and record.status == "loaded" then active[#active + 1] = record end
+        end
+        if #active > 1 then
+            for _, record in ipairs(active) do
+                local others = {}
+                for _, other in ipairs(active) do
+                    if other ~= record then others[#others + 1] = other.name end
+                end
+                record.overlap = T("overlaps with %s: %s", table.concat(others, ", "), T(group.reason))
+            end
+        end
+    end
+end
+
+function Loader.sharedHooks()
+    local byPath = {}
+    for _, record in ipairs(records) do
+        for _, hook in ipairs(record.life and record.life.hooks or {}) do
+            local path = tostring(hook[1])
+            byPath[path] = byPath[path] or {}
+            table.insert(byPath[path], record.id)
+        end
+    end
+    local shared = {}
+    for path, ids in pairs(byPath) do
+        if #ids > 1 then shared[#shared + 1] = path .. ": " .. table.concat(ids, ", ") end
+    end
+    table.sort(shared)
+    return shared
+end
+
 function Loader.loadPending(makeApi)
     local progress = true
     while progress do
         progress = false
         for _, record in ipairs(records) do
             if record.status == "pending" then
-                if not Loader.isEnabled(record.id) then
+                if record.manifest.legacy == FRAMEWORK and Loader.frameworkActive() then
+                    record.status = "external"
+                    record.problem = T("Mods Framework is installed and runs this mod; uninstall it to run it here")
+                elseif record.manifest.legacy == UE4SS and Loader.installedInUe4ss(record.manifest.folderName) then
+                    record.status = "external"
+                    record.problem = T("a copy in ue4ss\\Mods runs this mod; delete that copy to run it here")
+                elseif not Loader.isEnabled(record.id) then
                     record.status = "disabled"
                     record.problem = safeOff[record.id] and T(SAFE_MODE_TEXT) or nil
                 elseif record.manifest.hub and Loader.older(Loader.hubVersion or "0", record.manifest.hub) then
@@ -309,6 +514,7 @@ function Loader.loadPending(makeApi)
             record.problem = why
         end
     end
+    Loader.findOverlaps()
 end
 
 function Loader.reload(home, makeApi)
@@ -369,6 +575,7 @@ function Loader.list()
         copy[#copy + 1] = {
             id = record.id, name = record.name, version = record.version, source = record.source,
             status = record.status, problem = record.problem, enabled = Loader.isEnabled(record.id), update = record.update,
+            overlap = record.overlap,
         }
     end
     return copy

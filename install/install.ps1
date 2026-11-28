@@ -1,6 +1,9 @@
+[CmdletBinding(PositionalBinding = $false)]
 param(
     [string]$GamePath,
-    [switch]$Uninstall
+    [switch]$Uninstall,
+    [switch]$Launch,
+    [Parameter(ValueFromRemainingArguments = $true)][string[]]$Command
 )
 $ErrorActionPreference = 'Stop'
 
@@ -33,58 +36,107 @@ function Find-Game {
     throw 'MISERY not found. Run again with -GamePath "<folder that contains MISERY.exe>".'
 }
 
-$game = Find-Game
-$win64 = Join-Path $game 'MISERY\Binaries\Win64'
-$ue4ss = Join-Path $win64 'ue4ss'
-$hub = Join-Path $ue4ss 'Mods\MiseryModHub'
-$record = Join-Path $ue4ss 'MiseryModHub-installed.txt'
+function Find-OverrideUe4ss([string]$win64) {
+    $override = Join-Path $win64 'override.txt'
+    if (-not (Test-Path -LiteralPath $override -PathType Leaf)) { return $null }
+    $target = "$(Get-Content -LiteralPath $override -TotalCount 1)".Trim()
+    if (-not $target) { return $null }
+    if (-not [IO.Path]::IsPathRooted($target)) { $target = [IO.Path]::GetFullPath((Join-Path $win64 $target)) }
+    if (Test-Path -LiteralPath (Join-Path $target 'UE4SS.dll')) { return $target }
+    return $null
+}
 
-if ($Uninstall) {
-    if (Test-Path -LiteralPath $hub) { Remove-Item -LiteralPath $hub -Recurse -Force }
-    if (Test-Path -LiteralPath $record) {
-        $files = Get-Content -LiteralPath $record
-        foreach ($relative in $files) {
-            $path = Join-Path $win64 $relative
-            if (Test-Path -LiteralPath $path -PathType Leaf) { Remove-Item -LiteralPath $path -Force }
+function Invoke-Install {
+    $game = Find-Game
+    $win64 = Join-Path $game 'MISERY\Binaries\Win64'
+    $ue4ss = Join-Path $win64 'ue4ss'
+    $record = Join-Path $ue4ss 'MiseryModHub-installed.txt'
+    $standardHub = Join-Path $ue4ss 'Mods\MiseryModHub'
+    $sideHub = Join-Path $win64 'UE4SSMods\MiseryModHub'
+    $external = Find-OverrideUe4ss $win64
+    $hub = if ($external -and -not (Test-Path -LiteralPath (Join-Path $ue4ss 'UE4SS.dll'))) { $sideHub } else { $standardHub }
+
+    if ($Uninstall) {
+        foreach ($folder in @($standardHub, $sideHub)) {
+            if (Test-Path -LiteralPath $folder) { Remove-Item -LiteralPath $folder -Recurse -Force }
         }
-        Remove-Item -LiteralPath $record -Force
-        $folders = @()
-        foreach ($relative in $files) {
-            $folder = Split-Path -Parent (Join-Path $win64 $relative)
-            while ($folder.Length -gt $win64.Length) {
-                $folders += $folder
-                $folder = Split-Path -Parent $folder
+        $sideRoot = Split-Path -Parent $sideHub
+        if ((Test-Path -LiteralPath $sideRoot) -and -not (Get-ChildItem -LiteralPath $sideRoot -Force)) { Remove-Item -LiteralPath $sideRoot -Force }
+        if (Test-Path -LiteralPath $record) {
+            $files = Get-Content -LiteralPath $record
+            foreach ($relative in $files) {
+                $path = Join-Path $win64 $relative
+                if (Test-Path -LiteralPath $path -PathType Leaf) { Remove-Item -LiteralPath $path -Force }
             }
+            Remove-Item -LiteralPath $record -Force
+            $folders = @()
+            foreach ($relative in $files) {
+                $folder = Split-Path -Parent (Join-Path $win64 $relative)
+                while ($folder.Length -gt $win64.Length) {
+                    $folders += $folder
+                    $folder = Split-Path -Parent $folder
+                }
+            }
+            foreach ($folder in ($folders | Select-Object -Unique | Sort-Object -Property Length -Descending)) {
+                if ((Test-Path -LiteralPath $folder) -and -not (Get-ChildItem -LiteralPath $folder -Force)) { Remove-Item -LiteralPath $folder -Force }
+            }
+            Write-Host 'Removed MISERY Mod Hub and the UE4SS files it installed.'
+        } else {
+            Write-Host 'Removed MISERY Mod Hub. UE4SS was installed by something else and stays.'
         }
-        foreach ($folder in ($folders | Select-Object -Unique | Sort-Object -Property Length -Descending)) {
-            if ((Test-Path -LiteralPath $folder) -and -not (Get-ChildItem -LiteralPath $folder -Force)) { Remove-Item -LiteralPath $folder -Force }
-        }
-        Write-Host 'Removed MISERY Mod Hub and the UE4SS files it installed.'
-    } else {
-        Write-Host 'Removed MISERY Mod Hub. UE4SS was installed by something else and stays.'
+        return
     }
+
+    if (Test-Path -LiteralPath (Join-Path $ue4ss 'UE4SS.dll')) {
+        Write-Host 'UE4SS is already installed; keeping it.'
+    } elseif ($external) {
+        Write-Host "UE4SS from $external is in use (for example MISERY UE4SS); keeping it and adding the Hub next to it."
+    } else {
+        $source = Join-Path $payload 'ue4ss'
+        $copied = @()
+        foreach ($file in Get-ChildItem -LiteralPath $source -Recurse -File) {
+            $relative = $file.FullName.Substring($source.Length + 1)
+            $target = Join-Path $win64 $relative
+            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $target) | Out-Null
+            Copy-Item -LiteralPath $file.FullName -Destination $target -Force
+            $copied += $relative
+        }
+        Set-Content -LiteralPath $record -Value $copied
+        Write-Host "Installed UE4SS ($($copied.Count) files)."
+    }
+
+    New-Item -ItemType Directory -Force -Path (Join-Path $hub 'Scripts') | Out-Null
+    New-Item -ItemType Directory -Force -Path (Join-Path $hub 'fonts') | Out-Null
+    Copy-Item -LiteralPath (Join-Path $payload 'bootstrap\main.lua') -Destination (Join-Path $hub 'Scripts\main.lua') -Force
+    Set-Content -LiteralPath (Join-Path $hub 'enabled.txt') -Value ''
+    Write-Host "MISERY Mod Hub installed into $hub"
+    Write-Host "Your own fonts go in $(Join-Path $hub 'fonts')"
+    Write-Host 'Start the game; subscribed Hub mods load automatically.'
+}
+
+function Get-QuotedArguments([string[]]$arguments) {
+    return ($arguments | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' '
+}
+
+if (-not $Launch) {
+    Invoke-Install
     exit 0
 }
 
-if (Test-Path -LiteralPath (Join-Path $ue4ss 'UE4SS.dll')) {
-    Write-Host 'UE4SS is already installed; keeping it.'
-} else {
-    $source = Join-Path $payload 'ue4ss'
-    $copied = @()
-    foreach ($file in Get-ChildItem -LiteralPath $source -Recurse -File) {
-        $relative = $file.FullName.Substring($source.Length + 1)
-        $target = Join-Path $win64 $relative
-        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $target) | Out-Null
-        Copy-Item -LiteralPath $file.FullName -Destination $target -Force
-        $copied += $relative
-    }
-    Set-Content -LiteralPath $record -Value $copied
-    Write-Host "Installed UE4SS ($($copied.Count) files)."
+$log = Join-Path $env:LOCALAPPDATA 'MISERY\Saved\MiseryMods.hub.install.log'
+New-Item -ItemType Directory -Force -Path (Split-Path -Parent $log) | Out-Null
+if (-not $GamePath -and $Command) {
+    $folder = Split-Path -Parent $Command[0]
+    while ($folder -and -not (Test-Game $folder)) { $folder = Split-Path -Parent $folder }
+    if ($folder) { $GamePath = $folder }
 }
-
-New-Item -ItemType Directory -Force -Path (Join-Path $hub 'Scripts') | Out-Null
-New-Item -ItemType Directory -Force -Path (Join-Path $hub 'fonts') | Out-Null
-Copy-Item -LiteralPath (Join-Path $payload 'bootstrap\main.lua') -Destination (Join-Path $hub 'Scripts\main.lua') -Force
-Set-Content -LiteralPath (Join-Path $hub 'enabled.txt') -Value ''
-Write-Host "MISERY Mod Hub installed into $win64"
-Write-Host 'Start the game; subscribed Hub mods load automatically.'
+try {
+    Invoke-Install *>&1 | ForEach-Object { "$_" } | Set-Content -LiteralPath $log -Encoding UTF8
+} catch {
+    Add-Content -LiteralPath $log -Value "Install step failed: $_" -Encoding UTF8
+}
+if (-not $Command) { exit 0 }
+$start = @{ FilePath = $Command[0]; PassThru = $true; Wait = $true }
+if ($Command.Count -gt 1) { $start.ArgumentList = Get-QuotedArguments $Command[1..($Command.Count - 1)] }
+$process = Start-Process @start
+exit $process.ExitCode

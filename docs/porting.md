@@ -1,6 +1,8 @@
 # Porting a Mods Framework mod to MISERY Mod Hub
 A Mods Framework item is a plain UE4SS Lua mod plus a bridge file. The same Lua runs under MISERY Mod Hub with a manifest instead of the bridge file, and players get a settings page, a mod switch and safe mode for it. Most ports take a few minutes.
 
+Since Hub 1.4.0 your Mods Framework item already runs under the Hub unchanged, listed with an MF tag. Porting is still worth it: only a ported mod gets its own settings section, a real name and version, translations and hot reload.
+
 ## 1. What changes in the item
 | Mods Framework item | Hub item |
 |---|---|

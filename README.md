@@ -1,16 +1,28 @@
 # MISERY Mod Hub
 The loader, mod manager and settings menu for MISERY mods. Install it once; every Hub mod you subscribe to loads and updates through the Workshop from then on.
 
+## Why the Hub?
+- **One install for all your mods**: Hub mods, Mods Framework mods and plain UE4SS mods load straight from your subscriptions.
+- **A Mods page in the game**: switch any mod on or off, change its settings, read the mod log, and see when two mods do the same job.
+- **Fewer crashes**: safe mode switches off a mod that keeps crashing the game, and other mods' background loops run on the game thread.
+- **Checked after game updates**, works next to MISERY UE4SS, and speaks English and Russian.
+
 ## Install (once)
 1. Subscribe to this item and let it download.
 2. In Steam, right-click MISERY, then Manage, then Browse local files.
 3. Go up two folders to **steamapps**, then open **workshop\content\2119830\3847015797**.
 4. Run **Install.cmd**. It finds the game, adds UE4SS 4.0.0 if you don't have it yet, and adds the Hub.
 
-**Uninstall.cmd** in the same folder removes the Hub, and UE4SS too if the installer added it.
+**No folder browsing:** instead of steps 2 to 4, right-click MISERY in Steam, open Properties, and paste this into Launch Options. The game then installs or repairs the Hub by itself every time it starts:
+```lua
+"..\..\workshop\content\2119830\3847015797\Launch.cmd" %command%
+```
+
+**Uninstall.cmd** in the same folder removes the Hub, and UE4SS too if the installer added it. Clear the launch option first if you set one.
 
 ## Features
 - **Loader**: loads every subscribed Hub mod in dependency order, including mods that finish downloading after the game starts.
+- **Other mod formats**: Mods Framework and plain UE4SS mods get a switch, the mod log and safe mode. The installer keeps MISERY UE4SS and adds the Hub next to it.
 - **Mod manager**: Settings, then Mods, lists each mod with its version and status. Switch mods on or off; the change applies after a restart.
 - **Settings**: every mod's options on one page, built from the game's own menu widgets. Changes apply within a second.
 - **Self-updating**: the Hub loads its own code from this item, so Workshop updates arrive without reinstalling. When Steam downloads an update mid-game, the Mods button says so.
@@ -29,13 +41,13 @@ The loader, mod manager and settings menu for MISERY mods. Install it once; ever
 A Hub mod is a folder with a **misery-mod.lua** manifest and Lua scripts. Each mod gets a **Hub** table: settings on the Mods page (including rebindable keys and buttons), translations, data files, logging, dependencies, a hot reload key for local testing, and the UI kit these mods use to copy the game's own widgets and show game-style dialogs. Start with the [modding guide](docs/modding.md) and the HelloHub example in the source repo; NewMod.cmd next to it copies the example under your own id. Coming from the Mods Framework? The [porting guide](docs/porting.md) walks through the move.
 
 ## Trouble?
-The [troubleshooting guide](docs/troubleshooting.md) covers a missing Mods button, antivirus, game updates and resets.
+Last checked in game on 2026-11-28 with game build 26823796 and Hub 1.4.0. The [troubleshooting guide](docs/troubleshooting.md) covers a missing Mods button, antivirus, game updates and resets.
 
 ## Source and issues
 [github.com/SkillerDankOP/misery-mod-hub](https://github.com/SkillerDankOP/misery-mod-hub)
 
 ## Notes
-- Runs next to other UE4SS mods and the Mods Framework; neither loads the other's items.
+- No mod runs twice: if Mods Framework, MISERY UE4SS or a copy in ue4ss\Mods already runs it, the Hub leaves it alone.
 - Settings and mod data live in %LOCALAPPDATA%\MISERY\Saved\MiseryMods.*
 - The Workshop item ships the official UE4SS 4.0.0 release by the RE-UE4SS team, under its MIT license (UE4SS-LICENSE.txt).
 
