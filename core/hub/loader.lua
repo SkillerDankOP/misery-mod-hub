@@ -1,11 +1,49 @@
 local Settings = require("settings")
+local T = require("lang").hub
 
-local Loader = { libraries = {}, manifest = "misery-mod.lua", hubId = "MiseryModHub" }
+local Loader = { libraries = {}, manifest = "misery-mod.lua", hubId = "MiseryModHub", updates = {} }
 
 local records, byId, disabled = {}, {}, nil
 local DISABLED_FILE = "hub.disabled.txt"
+local LOADING_FILE, STRIKES_FILE, STRIKE_LIMIT = "hub.loading.txt", "hub.crashes.txt", 2
+local SAFE_MODE_TEXT = "switched off after crashing the game while loading twice in a row; turn it on to try again"
 
 local function log(message) print("[MiseryModHub] " .. message .. "\n") end
+
+local strikes, safeOff = {}, {}
+
+local function saveStrikes()
+    local lines = {}
+    for id, count in pairs(strikes) do lines[#lines + 1] = id .. "=" .. count end
+    table.sort(lines)
+    Settings.writeFile(Settings.dataPath(STRIKES_FILE), table.concat(lines, "\n") .. "\n")
+end
+
+function Loader.checkCrash()
+    for line in (Settings.readFile(Settings.dataPath(STRIKES_FILE)) or ""):gmatch("[^\r\n]+") do
+        local id, count = line:match("^([%w_]+)=(%d+)$")
+        if id then strikes[id] = tonumber(count) end
+        if id and strikes[id] >= STRIKE_LIMIT then safeOff[id] = true end
+    end
+    local crashed = (Settings.readFile(Settings.dataPath(LOADING_FILE)) or ""):match("^([%w_]+)")
+    if not crashed then return end
+    os.remove(Settings.dataPath(LOADING_FILE))
+    strikes[crashed] = (strikes[crashed] or 0) + 1
+    log(string.format("the last session ended while loading %s (%d of %d)", crashed, strikes[crashed], STRIKE_LIMIT))
+    if strikes[crashed] >= STRIKE_LIMIT then
+        safeOff[crashed] = true
+        Loader.setEnabled(crashed, false)
+        log(crashed .. " " .. SAFE_MODE_TEXT)
+    end
+    saveStrikes()
+end
+
+local function settleStrike(id)
+    if strikes[id] then
+        strikes[id] = nil
+        saveStrikes()
+    end
+end
 
 function Loader.readManifest(folder)
     local path = folder .. "\\" .. Loader.manifest
@@ -43,8 +81,8 @@ end
 
 local function dependencyHint(record, dependency)
     local id = record.manifest.workshop[dependency]
-    if id then return "needs " .. dependency .. ", Workshop item " .. tostring(id) end
-    return "needs " .. dependency
+    if id then return T("needs %s, Workshop item %s", dependency, tostring(id)) end
+    return T("needs %s", dependency)
 end
 
 local function loadDisabled()
@@ -61,6 +99,10 @@ function Loader.isEnabled(id)
 end
 
 function Loader.setEnabled(id, enabled)
+    if enabled then
+        safeOff[id] = nil
+        settleStrike(id)
+    end
     loadDisabled()[id] = (not enabled) or nil
     local lines = {}
     for name in pairs(disabled) do lines[#lines + 1] = name end
@@ -107,12 +149,70 @@ function Loader.add(folder, source)
     return record
 end
 
+local TRACKED = {
+    "RegisterHook", "LoopInGameThreadWithDelay", "LoopInGameThreadAfterFrames", "ExecuteInGameThreadWithDelay",
+    "ExecuteInGameThreadAfterFrames", "ExecuteWithDelay", "ExecuteInGameThread", "RegisterKeyBind", "NotifyOnNewObject",
+    "RegisterBeginPlayPostHook", "RegisterLoadMapPostHook", "RegisterInitGameStatePostHook", "RegisterConsoleCommandHandler",
+    "RegisterConsoleCommandGlobalHandler", "RegisterProcessConsoleExecPostHook", "RegisterCustomEvent",
+}
+
+local function track(record, env)
+    local life = { alive = true, hooks = {}, actions = {}, cleanups = {} }
+    record.life = life
+    for _, name in ipairs(TRACKED) do
+        local original = _G[name]
+        if type(original) == "function" then
+            env[name] = function(...)
+                local arguments = table.pack(...)
+                for index = 1, arguments.n do
+                    local callback = arguments[index]
+                    if type(callback) == "function" then
+                        arguments[index] = function(...)
+                            if not life.alive then return true end
+                            return callback(...)
+                        end
+                    end
+                end
+                local results = table.pack(original(table.unpack(arguments, 1, arguments.n)))
+                if name == "RegisterHook" then
+                    life.hooks[#life.hooks + 1] = { arguments[1], results[1], results[2] }
+                elseif results[1] ~= nil and (name:find("Delay") or name:find("Frames")) then
+                    life.actions[#life.actions + 1] = results[1]
+                end
+                return table.unpack(results, 1, results.n)
+            end
+        end
+    end
+    return life
+end
+
+function Loader.unload(record)
+    local life = record.life
+    if not life then return end
+    life.alive = false
+    for _, cleanup in ipairs(life.cleanups) do
+        local ok, problem = pcall(cleanup)
+        if not ok then log(record.id .. " cleanup failed: " .. tostring(problem)) end
+    end
+    local unhooked, cancelled = 0, 0
+    for _, hook in ipairs(life.hooks) do
+        if hook[2] and hook[3] and pcall(UnregisterHook, hook[1], hook[2], hook[3]) then unhooked = unhooked + 1 end
+    end
+    for _, action in ipairs(life.actions) do
+        if type(action) == "number" and pcall(CancelDelayedAction, action) then cancelled = cancelled + 1 end
+    end
+    log(string.format("unloaded %s: %d cleanups, %d of %d hooks, %d of %d loops", record.id, #life.cleanups, unhooked, #life.hooks, cancelled, #life.actions))
+    record.life = nil
+end
+
 local function environment(record, api)
     local entry = record.folder .. "\\" .. record.manifest.entry:gsub("/", "\\")
     local base = entry:match("^(.*)\\[^\\]+$") or record.folder
     local env = setmetatable({}, { __index = _G })
     env._G = env
     env.Hub = api
+    local life = track(record, env)
+    function api.onUnload(fn) life.cleanups[#life.cleanups + 1] = fn end
     local cache = {}
     env.require = function(name)
         local library = Loader.libraries[name]
@@ -158,14 +258,18 @@ function Loader.loadPending(makeApi)
             if record.status == "pending" then
                 if not Loader.isEnabled(record.id) then
                     record.status = "disabled"
+                    record.problem = safeOff[record.id] and T(SAFE_MODE_TEXT) or nil
                 elseif record.manifest.hub and Loader.older(Loader.hubVersion or "0", record.manifest.hub) then
                     record.status = "outdated"
-                    record.problem = "needs MISERY Mod Hub " .. record.manifest.hub .. " or newer"
+                    record.problem = T("needs MISERY Mod Hub %s or newer", record.manifest.hub)
                     log("skipped " .. record.id .. ": " .. record.problem)
                 else
                     local ready = satisfied(record)
                     if ready then
+                        Settings.writeFile(Settings.dataPath(LOADING_FILE), record.id .. "\n")
                         local ok, problem = pcall(run, record, makeApi)
+                        os.remove(Settings.dataPath(LOADING_FILE))
+                        if ok then settleStrike(record.id) end
                         record.status = ok and "loaded" or "error"
                         record.problem = not ok and tostring(problem) or nil
                         log((ok and "loaded " or "failed ") .. record.id .. " " .. record.version .. " (" .. record.source .. ")" .. (ok and "" or (": " .. record.problem)))
@@ -183,12 +287,64 @@ function Loader.loadPending(makeApi)
     end
 end
 
+function Loader.reload(home, makeApi)
+    for index = #records, 1, -1 do
+        local record = records[index]
+        if record.source == "local" and record.status ~= "disabled" then
+            Loader.unload(record)
+            Settings.unregister(record.id)
+            local manifest, problem = Loader.readManifest(record.folder)
+            if manifest then
+                record.manifest, record.name, record.version = manifest, manifest.name, manifest.version
+                record.status, record.problem = "pending", nil
+            elseif problem then
+                record.status, record.problem = "error", problem
+            else
+                table.remove(records, index)
+                byId[record.id] = nil
+            end
+        end
+    end
+    for _, folder in ipairs(Loader.localFolders(home)) do Loader.add(folder, "local") end
+    Loader.loadPending(makeApi)
+    local loaded, total = 0, 0
+    for _, record in ipairs(records) do
+        if record.source == "local" then
+            total = total + 1
+            if record.status == "loaded" then loaded = loaded + 1 end
+        end
+    end
+    return loaded, total
+end
+
+function Loader.checkUpdates(core, hubVersion)
+    local found = {}
+    local hub = Loader.readManifest(core)
+    if hub and hub.version ~= hubVersion then
+        if not Loader.hubUpdate then log("MISERY Mod Hub " .. hub.version .. " downloaded; restart to use it") end
+        Loader.hubUpdate = hub.version
+        found[#found + 1] = { id = Loader.hubId, version = hub.version }
+    end
+    for _, record in ipairs(records) do
+        if record.source == "workshop" and record.status == "loaded" then
+            local manifest = Loader.readManifest(record.folder)
+            if manifest and manifest.version ~= record.version then
+                if record.update ~= manifest.version then log(record.id .. " " .. manifest.version .. " downloaded; restart to use it") end
+                record.update = manifest.version
+                found[#found + 1] = { id = record.id, version = manifest.version }
+            end
+        end
+    end
+    Loader.updates = found
+    return found
+end
+
 function Loader.list()
     local copy = {}
     for _, record in ipairs(records) do
         copy[#copy + 1] = {
             id = record.id, name = record.name, version = record.version, source = record.source,
-            status = record.status, problem = record.problem, enabled = Loader.isEnabled(record.id),
+            status = record.status, problem = record.problem, enabled = Loader.isEnabled(record.id), update = record.update,
         }
     end
     return copy

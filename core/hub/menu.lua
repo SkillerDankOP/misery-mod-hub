@@ -1,6 +1,8 @@
 local MiseryUI = require("MiseryUI")
 local Settings = require("settings")
 local Loader = require("loader")
+local Keys = require("keys")
+local T = require("lang").hub
 
 local TAG = "[MiseryModHub] "
 local function log(message) print(TAG .. message .. "\n") end
@@ -21,11 +23,11 @@ end
 
 local state = {
     menu = nil, button = nil, buttonAddress = nil, page = nil, rowsBox = nil, canvas = nil,
-    open = false, rows = {}, hidden = {}, hookRegistered = false, scanTick = 0, frame = 0,
+    open = false, rows = {}, rowButtons = {}, hidden = {}, hookRegistered = false, scanTick = 0, frame = 0,
 }
 
 local function displayValue(entry, value)
-    if entry.type == "toggle" then return value and "On" or "Off" end
+    if entry.type == "toggle" then return value and T("On") or T("Off") end
     if entry.type == "choice" then
         for _, choice in ipairs(entry.choices or {}) do
             if choice.value == value then return choice.label or tostring(value) end
@@ -59,21 +61,80 @@ local function stepValue(entry, value, direction)
     return value
 end
 
-local function settingAccessor(mod, entry)
-    return {
+local CONFIRM_SECONDS = 3
+
+local function confirmed(row, needed)
+    if not needed then return true end
+    if row.armedUntil and os.clock() <= row.armedUntil then
+        row.armedUntil = nil
+        return true
+    end
+    row.armedUntil = os.clock() + CONFIRM_SECONDS
+    MiseryUI.setText(row.text, T("Click again"))
+    return false
+end
+
+local function storeValue(mod, key, value)
+    local all = Settings.readAll()
+    all[mod] = all[mod] or {}
+    all[mod][key] = value
+    Settings.writeAll(all)
+end
+
+local function keybindPress(mod, entry)
+    return function(row)
+        MiseryUI.setText(row.text, T("Press a key"))
+        Keys.capture(function(combo)
+            if combo then
+                row.value = combo
+                storeValue(mod, entry.key, combo)
+            end
+            if valid(row.text) then MiseryUI.setText(row.text, Keys.display(row.value)) end
+        end)
+    end
+end
+
+local function settingAccessor(record, entry)
+    local mod = record.id
+    local accessor = {
         label = entry.label or entry.key,
         get = function()
             local all = Settings.readAll()
             return Settings.clamp(entry, all[mod] and all[mod][entry.key])
         end,
-        set = function(value)
-            local all = Settings.readAll()
-            all[mod] = all[mod] or {}
-            all[mod][entry.key] = value
-            Settings.writeAll(all)
-        end,
+        set = function(value) storeValue(mod, entry.key, value) end,
         display = function(value) return displayValue(entry, value) end,
         step = function(value, direction) return stepValue(entry, value, direction) end,
+    }
+    if entry.restart then
+        accessor.pending = function(value) return value ~= record.startup[entry.key] end
+    end
+    if entry.type == "keybind" then
+        accessor.display = Keys.display
+        accessor.press = keybindPress(mod, entry)
+    elseif entry.type == "button" then
+        accessor.display = function() return entry.text or T("Run") end
+        accessor.press = function(row)
+            if confirmed(row, entry.confirm) then
+                MiseryUI.setText(row.text, accessor.display())
+                Settings.press(record, entry.key)
+            end
+        end
+    end
+    return accessor
+end
+
+local function resetAccessor(record)
+    return {
+        label = T("Reset to defaults"),
+        get = function() return nil end,
+        display = function() return T("Reset") end,
+        press = function(row)
+            if confirmed(row, true) then
+                Settings.reset(record.id)
+                state.refill = true
+            end
+        end,
     }
 end
 
@@ -84,19 +145,21 @@ local function problemText(record)
     local text = tostring(record.problem or "")
     text = text:gsub("[%w:]?[^%s\"']*[\\/]([^\\/%s]+%.lua:%d+:)", "%1")
     if #text > DETAIL_LIMIT then text = text:sub(1, DETAIL_LIMIT - 3) .. "..." end
-    if record.status == "error" then text = text .. "  (details in ue4ss\\UE4SS.log)" end
+    if record.status == "error" then text = text .. "  " .. T("(details in ue4ss\\UE4SS.log)") end
     return text
 end
 
 local function modAccessor(record)
     local initial = record.enabled
     return {
-        label = record.name .. "  " .. record.version,
+        label = record.name,
+        version = record.version,
         get = function() return Loader.isEnabled(record.id) end,
         set = function(value) Loader.setEnabled(record.id, value) end,
         display = function(value)
-            if value ~= initial then return "Restart" end
-            return STATUS_TEXT[record.status] or record.status
+            if value ~= initial then return T("Restart") end
+            if record.update then return T("Update") end
+            return STATUS_TEXT[record.status] and T(STATUS_TEXT[record.status]) or record.status
         end,
         step = function(value) return not value end,
     }
@@ -119,6 +182,7 @@ local function videoTemplate()
     return {
         page = video, root = root, row = row, list = list, label = label,
         labelName = nameOf(label), listName = nameOf(list),
+        selectorBox = selectorBox, selectorBoxName = nameOf(selectorBox),
         spacer = (MiseryUI.className(spacer) == "Spacer") and spacer or nil,
         title = MiseryUI.find(root, "Title_1"),
         back = selectorRoot and nameOf(MiseryUI.find(selectorRoot, "BackButton")) or "BackButton",
@@ -127,22 +191,105 @@ local function videoTemplate()
     }
 end
 
+local function menuButtonAnchor()
+    local settings = try(function() return state.menu.BP_InGameSettingsMenu end)
+    local anchor = valid(settings) and try(function() return settings.BP_MenuButton_Difficulty end)
+    return valid(anchor) and anchor or nil
+end
+
+local function createMenuButton(anchor, label)
+    local class = try(function() return anchor:GetClass() end)
+    local library = StaticFindObject("/Script/UMG.Default__WidgetBlueprintLibrary")
+    local controller = try(function() return state.menu:GetOwningPlayer() end)
+    if not valid(class) or not valid(library) then return nil end
+    local button = library:Create(state.menu, class, valid(controller) and controller or nil)
+    if not valid(button) then return nil end
+    pcall(function() button.ButtonText = FText(label) end)
+    pcall(function() button.ButtonStyle = anchor.ButtonStyle end)
+    pcall(function() button.TextFont = anchor.TextFont end)
+    pcall(function() button.TextColor = anchor.TextColor end)
+    pcall(function() button.NormalStyle = anchor.NormalStyle end)
+    pcall(function() button.RootButton:SetStyle(anchor.RootButton.WidgetStyle) end)
+    local text, source = try(function() return button.Text end), try(function() return anchor.Text end)
+    if valid(text) and valid(source) then MiseryUI.copyStyle(text, source) end
+    MiseryUI.setText(text, label)
+    return button, text
+end
+
+local function addVersion(template, rowBox, selector, version)
+    local text = MiseryUI.clone(template.label, state.menu)
+    if not valid(text) then return end
+    MiseryUI.setText(text, version)
+    pcall(function() text:SetColorAndOpacity({ SpecifiedColor = { R = 1, G = 1, B = 1, A = 0.55 }, ColorUseRule = 0 }) end)
+    rowBox:RemoveChild(selector)
+    local slot = rowBox:AddChild(text)
+    MiseryUI.copySlot(slot, template.label)
+    pcall(function() slot:SetSize({ SizeRule = 0, Value = 1 }) end)
+    pcall(function() slot:SetVerticalAlignment(2) end)
+    local gap = template.spacer and (try(function() return template.spacer.Size.Y end) or 0) or 0
+    local padding = try(function() return template.label.Slot.Padding end)
+    pcall(function()
+        slot:SetPadding({ Left = gap * 2, Top = padding and padding.Top or 0, Right = gap * 2, Bottom = padding and padding.Bottom or 0 })
+    end)
+    MiseryUI.copySlot(rowBox:AddChild(selector), template.selectorBox)
+end
+
+local function selectorWidth(template)
+    if template.width == nil then
+        template.width = false
+        pcall(function() template.selectorBox:ForceLayoutPrepass() end)
+        local size = try(function() return template.selectorBox:GetDesiredSize() end)
+        if size and size.X and size.X > 0 then template.width = size.X end
+    end
+    return template.width
+end
+
+local function sized(widget, width)
+    if not width then return widget end
+    local box = MiseryUI.make(state.menu, "SizeBox")
+    if not valid(box) then return widget end
+    pcall(function() box:SetWidthOverride(width) end)
+    local slot = box:AddChild(widget)
+    pcall(function() slot:SetHorizontalAlignment(0) end)
+    return box
+end
+
+local function rowLabel(accessor, value)
+    if accessor.pending and accessor.pending(value) then return accessor.label .. " (" .. T("restart") .. ")" end
+    return accessor.label
+end
+
 local function addSettingRow(template, accessor)
     local wrap = { [template.labelName] = function(text) return MiseryUI.fitText(state.menu, text) end }
     local row, map = MiseryUI.clone(template.row, state.menu, { wrap = wrap })
     if not valid(row) then return end
-    MiseryUI.setText(map[template.labelName], accessor.label)
     local value = accessor.get()
+    MiseryUI.setText(map[template.labelName], rowLabel(accessor, value))
     MiseryUI.setText(map[template.value], accessor.display(value))
     MiseryUI.copySlot(state.rowsBox:AddChild(row), template.row)
     if template.spacer then
         local spacer = MiseryUI.clone(template.spacer, state.menu)
         MiseryUI.copySlot(state.rowsBox:AddChild(spacer), template.spacer)
     end
-    state.rows[#state.rows + 1] = {
-        accessor = accessor, value = value, text = map[template.value],
+    local entry = {
+        accessor = accessor, value = value, text = map[template.value], labelText = map[template.labelName],
         back = map[template.back], next = map[template.next], backDown = false, nextDown = false,
     }
+    local selector = map[template.selectorBoxName]
+    local rowBox = valid(selector) and try(function() return selector:GetParent() end)
+    if valid(rowBox) and accessor.version then addVersion(template, rowBox, selector, accessor.version) end
+    if valid(rowBox) and accessor.press then
+        local anchor = menuButtonAnchor()
+        local button, text = nil, nil
+        if anchor then button, text = createMenuButton(anchor, accessor.display(value)) end
+        if valid(button) then
+            selector:SetVisibility(COLLAPSED)
+            MiseryUI.copySlot(rowBox:AddChild(sized(button, selectorWidth(template))), template.selectorBox)
+            entry.text, entry.back, entry.next, entry.button = text, nil, nil, button
+            state.rowButtons[button:GetAddress()] = entry
+        end
+    end
+    state.rows[#state.rows + 1] = entry
 end
 
 local function addHeaderRow(template, title)
@@ -177,23 +324,31 @@ end
 
 local function fillRows(template)
     MiseryUI.clear(state.rowsBox)
-    state.rows = {}
-    addHeaderRow(template, "Installed mods")
+    state.rows, state.rowButtons = {}, {}
+    addHeaderRow(template, T("Installed mods"))
+    for _, update in ipairs(Loader.updates) do
+        if update.id == Loader.hubId then pcall(addDetailRow, template, T("MISERY Mod Hub %s downloaded; restart the game to use it", update.version)) end
+    end
     local mods = Loader.list()
-    if #mods == 0 then addHeaderRow(template, "None found") end
+    if #mods == 0 then addHeaderRow(template, T("None found")) end
     for _, record in ipairs(mods) do
         local ok, problem = pcall(addSettingRow, template, modAccessor(record))
         if not ok then log("row " .. record.id .. " failed: " .. tostring(problem)) end
-        if record.problem and record.status ~= "loaded" and record.status ~= "disabled" then
+        if record.update then
+            pcall(addDetailRow, template, T("%s downloaded; restart the game to use it", record.update))
+        elseif record.problem and record.status ~= "loaded" then
             pcall(addDetailRow, template, problemText(record))
         end
     end
     for _, record in ipairs(Settings.registered()) do
         addHeaderRow(template, record.title or record.id)
         for _, entry in ipairs(record.schema) do
-            local ok, problem = pcall(addSettingRow, template, settingAccessor(record.id, entry))
+            local ok, problem = pcall(addSettingRow, template, settingAccessor(record, entry))
             if not ok then log("row " .. record.id .. "." .. tostring(entry.key) .. " failed: " .. tostring(problem)) end
         end
+        local hasValues = false
+        for _, entry in ipairs(record.schema) do hasValues = hasValues or entry.type ~= "button" end
+        if hasValues then pcall(addSettingRow, template, resetAccessor(record)) end
     end
 end
 
@@ -207,7 +362,7 @@ local function buildPage()
         hide = function(_, _, kind) return kind == "Button" end,
     })
     if not valid(root) or not valid(map[template.listName]) then return false end
-    if template.title then MiseryUI.setText(map[nameOf(template.title)], "MODS") end
+    if template.title then MiseryUI.setText(map[nameOf(template.title)], T("MODS")) end
     local slot = canvas:AddChildToCanvas(root)
     MiseryUI.copySlot(slot, template.page)
     root:SetVisibility(COLLAPSED)
@@ -221,27 +376,13 @@ local function settingsMenu()
 end
 
 local function buildButton()
-    local settings = settingsMenu()
-    local anchor = settings and try(function() return settings.BP_MenuButton_Difficulty end)
-    if not valid(anchor) then return false end
-    local list = try(function() return anchor:GetParent() end)
-    local class = try(function() return anchor:GetClass() end)
-    local library = StaticFindObject("/Script/UMG.Default__WidgetBlueprintLibrary")
-    local controller = try(function() return state.menu:GetOwningPlayer() end)
-    if not valid(list) or not valid(class) or not valid(library) then return false end
-    local button = library:Create(state.menu, class, valid(controller) and controller or nil)
+    local anchor = menuButtonAnchor()
+    local list = anchor and try(function() return anchor:GetParent() end)
+    if not valid(list) then return false end
+    local button = createMenuButton(anchor, T("Mods"))
     if not valid(button) then return false end
-    pcall(function() button.ButtonText = FText("Mods") end)
-    pcall(function() button.ButtonStyle = anchor.ButtonStyle end)
-    pcall(function() button.TextFont = anchor.TextFont end)
-    pcall(function() button.TextColor = anchor.TextColor end)
-    pcall(function() button.NormalStyle = anchor.NormalStyle end)
     MiseryUI.copySlot(list:AddChildToVerticalBox(button), anchor)
-    pcall(function() button.RootButton:SetStyle(anchor.RootButton.WidgetStyle) end)
-    local text, source = try(function() return button.Text end), try(function() return anchor.Text end)
-    if valid(text) and valid(source) then MiseryUI.copyStyle(text, source) end
-    MiseryUI.setText(text, "Mods")
-    state.button, state.buttonAddress = button, button:GetAddress()
+    state.button, state.buttonAddress, state.buttonLabel = button, button:GetAddress(), T("Mods")
     return true
 end
 
@@ -275,6 +416,7 @@ end
 local function closePage(restoreNow)
     if not state.open then return end
     state.open = false
+    Keys.cancelCapture()
     if valid(state.page) then state.page:SetVisibility(COLLAPSED) end
     if restoreNow then
         restoreHidden(state.hidden)
@@ -314,6 +456,12 @@ local function registerHook()
     local ok, problem = pcall(function()
         RegisterHook(MENU_BUTTON_CLICK, function(context)
             local clicked = context:get()
+            local entry = valid(clicked) and state.rowButtons[clicked:GetAddress()]
+            if entry then
+                local ok, problem = pcall(entry.accessor.press, entry, 1)
+                if not ok then log("button failed: " .. tostring(problem)) end
+                return
+            end
             if valid(clicked) and clicked:GetAddress() == state.buttonAddress then
                 if state.open then closePage(true) else openPage() end
             elseif state.open then
@@ -332,13 +480,27 @@ local function findMenu()
 end
 
 local function pollRows()
+    if state.refill then
+        state.refill = false
+        fillRows(state.template)
+        return
+    end
     for _, row in ipairs(state.rows) do
+        if row.armedUntil and os.clock() > row.armedUntil then
+            row.armedUntil = nil
+            MiseryUI.setText(row.text, row.accessor.display(row.value))
+        end
         for _, side in ipairs({ { button = row.back, flag = "backDown", direction = -1 }, { button = row.next, flag = "nextDown", direction = 1 } }) do
             local down = valid(side.button) and try(function() return side.button:IsPressed() end) == true
             if down and not row[side.flag] then
-                row.value = row.accessor.step(row.value, side.direction)
-                row.accessor.set(row.value)
-                MiseryUI.setText(row.text, row.accessor.display(row.value))
+                if row.accessor.press then
+                    row.accessor.press(row, side.direction)
+                else
+                    row.value = row.accessor.step(row.value, side.direction)
+                    row.accessor.set(row.value)
+                    MiseryUI.setText(row.text, row.accessor.display(row.value))
+                    if row.accessor.pending then MiseryUI.setText(row.labelText, rowLabel(row.accessor, row.value)) end
+                end
             end
             row[side.flag] = down
         end
@@ -356,6 +518,13 @@ local function tick()
         state.button, state.buttonAddress, state.page, state.rowsBox, state.open, state.rows = nil, nil, nil, nil, false, {}
     end
     settlePendingRestore()
+    if valid(state.button) then
+        local label = #Loader.updates > 0 and T("Mods (update)") or T("Mods")
+        if state.buttonLabel ~= label then
+            state.buttonLabel = label
+            MiseryUI.setText(try(function() return state.button.Text end), label)
+        end
+    end
     if not state.open and valid(state.button) then return end
     local settings = settingsMenu()
     if not valid(state.button) and settings and isShown(settings) then

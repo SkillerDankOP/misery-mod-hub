@@ -181,6 +181,7 @@ function Modal.open(hud, spec)
     state.spec, state.edges = spec, {}
     MiseryUI.setText(ui.map.WarningTitleText, spec.title or "")
     MiseryUI.setText(ui.map.WarningDescriptionText, spec.text or "")
+    pcall(function() ui.map.WarningDescriptionText:SetAutoWrapText(true) end)
     MiseryUI.setText(ui.map.WarningSubtitleText, spec.subtitle or "")
     MiseryUI.setText(ui.map.TextBlock_260, spec.confirm or "Yes")
     MiseryUI.setText(ui.map.TextBlock_2, spec.cancel or "No")

@@ -1,0 +1,83 @@
+local Settings = require("settings")
+
+local Lang = { code = "en", choices = { { value = "auto", label = "Steam language" }, { value = "en", label = "English" }, { value = "ru", label = "Русский" } } }
+
+local STEAM_CODES = { russian = "ru", ukrainian = "ru", belarusian = "ru" }
+
+local function steamLanguage()
+    local utils = StaticFindObject("/Script/SteamCorePro.Default__SteamProUtils")
+    if not utils or not utils:IsValid() then return nil end
+    local ok, value = pcall(function() return utils:GetSteamUILanguage() end)
+    if not ok or value == nil then return nil end
+    if type(value) ~= "string" then value = value:ToString() end
+    return value:lower()
+end
+
+function Lang.resolve(hubId)
+    local stored = (Settings.readAll()[hubId] or {}).language or "auto"
+    Lang.setting = stored
+    if stored == "en" or stored == "ru" then
+        Lang.code = stored
+    else
+        Lang.code = STEAM_CODES[steamLanguage() or ""] or "en"
+    end
+    return Lang.code
+end
+
+function Lang.translate(tables)
+    return function(text, ...)
+        local primary = type(tables) == "table" and tables[Lang.code] or nil
+        local translated = primary and primary[text] or text
+        if select("#", ...) > 0 then return string.format(translated, ...) end
+        return translated
+    end
+end
+
+Lang.hub = Lang.translate({
+    ru = {
+        ["Installed mods"] = "Установленные моды",
+        ["None found"] = "Ничего не найдено",
+        ["On"] = "Вкл",
+        ["Off"] = "Выкл",
+        ["Error"] = "Ошибка",
+        ["Missing"] = "Нет зависимости",
+        ["Outdated"] = "Устарел",
+        ["Restart"] = "Перезапуск",
+        ["restart"] = "перезапуск",
+        ["Update"] = "Обновление",
+        ["Reset to defaults"] = "Сбросить настройки",
+        ["Reset"] = "Сброс",
+        ["Click again"] = "Ещё раз",
+        ["Press a key"] = "Нажмите клавишу",
+        ["None"] = "Нет",
+        ["Mods"] = "Моды",
+        ["Mods (update)"] = "Моды (обновление)",
+        ["MODS"] = "МОДЫ",
+        ["Language"] = "Язык",
+        ["Steam language"] = "Язык Steam",
+        ["UE4SS log"] = "Журнал UE4SS",
+        ["Open"] = "Открыть",
+        ["Run"] = "Запуск",
+        ["Reload local mods"] = "Перезагрузка модов",
+        ["Reload local mods now"] = "Перезагрузить моды",
+        ["Reload"] = "Перезагрузить",
+        ["%s downloaded; restart the game to use it"] = "Загружена версия %s; перезапустите игру",
+        ["MISERY Mod Hub %s downloaded; restart the game to use it"] = "Загружен MISERY Mod Hub %s; перезапустите игру",
+        ["switched off after crashing the game while loading twice in a row; turn it on to try again"] = "отключён: дважды подряд игра вылетала при его загрузке; включите, чтобы попробовать снова",
+        ["needs %s, Workshop item %s"] = "нужен %s, предмет Мастерской %s",
+        ["needs %s"] = "нужен %s",
+        ["needs MISERY Mod Hub %s or newer"] = "нужен MISERY Mod Hub %s или новее",
+        ["(details in ue4ss\\UE4SS.log)"] = "(подробности в ue4ss\\UE4SS.log)",
+        ["Middle mouse"] = "Средняя кнопка мыши",
+        ["Mouse 4"] = "Кнопка мыши 4",
+        ["Mouse 5"] = "Кнопка мыши 5",
+        ["Left"] = "Влево",
+        ["Right"] = "Вправо",
+        ["Up"] = "Вверх",
+        ["Down"] = "Вниз",
+        ["Enter"] = "Enter",
+        ["Space"] = "Пробел",
+    },
+})
+
+return Lang

@@ -13,7 +13,9 @@ The loader, mod manager and settings menu for MISERY mods. Install it once; ever
 - **Loader**: loads every subscribed Hub mod in dependency order, including mods that finish downloading after the game starts.
 - **Mod manager**: Settings, then Mods, lists each mod with its version and status. Switch mods on or off; the change applies after a restart.
 - **Settings**: every mod's options on one page, built from the game's own menu widgets. Changes apply within a second.
-- **Self-updating**: the Hub loads its own code from this item, so Workshop updates arrive without reinstalling.
+- **Self-updating**: the Hub loads its own code from this item, so Workshop updates arrive without reinstalling. When Steam downloads an update mid-game, the Mods button says so.
+- **Safe mode**: a mod that crashes the game while loading twice in a row is switched off, with a note on the Mods page.
+- **English and Russian**: follows your Steam language, or pick one on the Mods page.
 
 ## Hub mods
 - [Storage Overhaul: Sort, Deposit, Base Overview](https://steamcommunity.com/sharedfiles/filedetails/?id=3847015855)
@@ -21,7 +23,7 @@ The loader, mod manager and settings menu for MISERY mods. Install it once; ever
 - [Placement Grid](https://steamcommunity.com/sharedfiles/filedetails/?id=3847015938)
 
 ## For modders
-A Hub mod is a folder with a **misery-mod.lua** manifest and Lua scripts. Each mod gets a **Hub** table: settings on the Mods page, data files, logging, dependencies, and the UI kit these mods use to copy the game's own widgets and show game-style dialogs. Start with the [modding guide](docs/modding.md) and the HelloHub example in the source repo.
+A Hub mod is a folder with a **misery-mod.lua** manifest and Lua scripts. Each mod gets a **Hub** table: settings on the Mods page (including rebindable keys and buttons), translations, data files, logging, dependencies, a hot reload key for local testing, and the UI kit these mods use to copy the game's own widgets and show game-style dialogs. Start with the [modding guide](docs/modding.md) and the HelloHub example in the source repo.
 
 ## Trouble?
 The [troubleshooting guide](docs/troubleshooting.md) covers a missing Mods button, antivirus, game updates and resets.

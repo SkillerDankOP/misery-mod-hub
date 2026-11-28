@@ -1,3 +1,5 @@
+local Keys = require("keys")
+
 local Settings = {}
 
 local STORE = (os.getenv("LOCALAPPDATA") or ".") .. "\\MISERY\\Saved\\MiseryMods."
@@ -97,29 +99,50 @@ function Settings.clamp(entry, value)
             if choice.value == value then return value end
         end
         return entry.default
+    elseif entry.type == "keybind" then
+        if type(value) ~= "string" or not Keys.isValid(value) then return entry.default end
+        return value
+    elseif entry.type == "button" then
+        return nil
     end
     return value == nil and entry.default or value
 end
 
-local KINDS = { toggle = true, choice = true, number = true }
+local KINDS = { toggle = true, choice = true, number = true, keybind = true, button = true }
 
 local function validate(id, schema)
     assert(type(schema) == "table", id .. ": settings schema must be a table")
     for index, entry in ipairs(schema) do
         assert(type(entry.key) == "string" and entry.key:match("^[%w_]+$"), id .. ": entry " .. index .. " needs an alphanumeric key")
-        assert(KINDS[entry.type], id .. "." .. entry.key .. ": type must be toggle, choice or number")
-        assert(entry.default ~= nil, id .. "." .. entry.key .. ": default is required")
-        if entry.type == "choice" then assert(type(entry.choices) == "table" and #entry.choices > 0, id .. "." .. entry.key .. ": choices required") end
+        local name = id .. "." .. entry.key
+        assert(KINDS[entry.type], name .. ": type must be toggle, choice, number, keybind or button")
+        if entry.type ~= "button" then assert(entry.default ~= nil, name .. ": default is required") end
+        if entry.type == "choice" then assert(type(entry.choices) == "table" and #entry.choices > 0, name .. ": choices required") end
+        if entry.type == "keybind" then assert(type(entry.default) == "string" and Keys.isValid(entry.default), name .. ": default must be a key such as \"F5\", \"Ctrl+K\" or \"\"") end
     end
 end
 
 local registry, order, lastText = {}, {}, nil
 
+local function translateSchema(schema)
+    local T = schema.translate
+    if type(T) ~= "function" then return end
+    if schema.title then schema.title = T(schema.title) end
+    for _, entry in ipairs(schema) do
+        if entry.label then entry.label = T(entry.label) end
+        if entry.text then entry.text = T(entry.text) end
+        for _, choice in ipairs(entry.choices or {}) do
+            if choice.label then choice.label = T(choice.label) end
+        end
+    end
+end
+
 function Settings.register(id, title, schema)
     validate(id, schema)
-    local entries, current, listeners = {}, {}, {}
+    translateSchema(schema)
+    local entries, current, listeners, pressers = {}, {}, {}, {}
     for _, entry in ipairs(schema) do entries[entry.key] = entry end
-    local record = { id = id, title = schema.title or title, schema = schema, current = current, listeners = listeners, entries = entries }
+    local record = { id = id, title = schema.title or title, schema = schema, current = current, listeners = listeners, entries = entries, pressers = pressers }
 
     function record.refresh(all)
         local stored = all[id] or {}
@@ -135,8 +158,16 @@ function Settings.register(id, title, schema)
     end
 
     record.refresh(Settings.readAll())
+    record.startup = {}
+    for key, value in pairs(current) do record.startup[key] = value end
     local handle = setmetatable({}, { __index = function(_, key) return current[key] end })
     function handle.onChange(fn) listeners[#listeners + 1] = fn end
+    function handle.onPress(key, fn)
+        local entry = entries[key]
+        assert(entry and (entry.type == "keybind" or entry.type == "button"), id .. "." .. tostring(key) .. ": onPress needs a keybind or button entry")
+        pressers[key] = pressers[key] or {}
+        table.insert(pressers[key], fn)
+    end
     function handle.set(key, value)
         local entry = entries[key]
         if not entry then return false end
@@ -154,6 +185,36 @@ function Settings.register(id, title, schema)
     if not registry[id] then order[#order + 1] = id end
     registry[id] = record
     return handle
+end
+
+function Settings.press(record, key)
+    for _, fn in ipairs(record.pressers[key] or {}) do
+        local ok, problem = pcall(fn, record.handle)
+        if not ok then print("[MiseryModHub] " .. record.id .. "." .. key .. " failed: " .. tostring(problem) .. "\n") end
+    end
+end
+
+function Settings.dispatchKey(combo)
+    for _, id in ipairs(order) do
+        local record = registry[id]
+        for _, entry in ipairs(record.schema) do
+            if entry.type == "keybind" and record.current[entry.key] == combo then Settings.press(record, entry.key) end
+        end
+    end
+end
+
+function Settings.unregister(id)
+    if not registry[id] then return end
+    registry[id] = nil
+    for index, name in ipairs(order) do
+        if name == id then table.remove(order, index); break end
+    end
+end
+
+function Settings.reset(id)
+    local all = Settings.readAll()
+    all[id] = nil
+    return Settings.writeAll(all)
 end
 
 function Settings.registered()

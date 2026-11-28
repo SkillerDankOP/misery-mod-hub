@@ -43,6 +43,7 @@ The manifest runs in an empty sandbox, so keep it to plain values.
 | Hub.log(message) | Writes *[<your id>] message* to UE4SS.log. |
 | Hub.dataPath(name) | Full path for your own file: %LOCALAPPDATA%\MISERY\Saved\MiseryMods.<id>.<name>. Survives updates and reinstalls. |
 | Hub.settings(schema) | Adds your section to the Mods page and returns a settings handle. |
+| Hub.onUnload(fn) | Runs fn before a hot reload; remove widgets and components your mod created. |
 | Hub.mods(), Hub.isLoaded(id) | Every known mod with id, name, version, status and enabled; or whether one is loaded. |
 | Hub.ui | The widget-cloning kit (same as require("MiseryUI")). |
 | Hub.modal | The game-style dialog (same as require("MiseryModal")). |
@@ -56,14 +57,29 @@ local settings = Hub.settings({
     { key = "size", label = "Size", type = "number", min = 0.5, max = 1.5, step = 0.05, default = 1, display = "percent" },
     { key = "greeting", label = "Greeting", type = "choice", default = "hello",
       choices = { { value = "hello", label = "Hello" }, { value = "welcome", label = "Welcome back" } } },
+    { key = "greetKey", label = "Greet now", type = "keybind", default = "Ctrl+G" },
+    { key = "clear", label = "Visit log", type = "button", text = "Clear", confirm = true },
 })
 
 print(settings.times)                                     -- current value, always valid
 settings.onChange(function(changedKeys, handle) end)      -- runs within a second of a change
+settings.onPress("greetKey", function(handle) end)        -- the player pressed the bound key
+settings.onPress("clear", function(handle) end)           -- the player clicked the button
 settings.set("times", 3)                                  -- clamped and saved
 local copy = settings.values()
 ```
-Types are **toggle**, **choice** and **number**. Every entry needs a key and a default. Numbers are clamped to min and max; any other invalid stored value falls back to the default.
+Types are **toggle**, **choice**, **number**, **keybind** and **button**. Every entry except a button needs a key and a default. Numbers are clamped to min and max; any other invalid stored value falls back to the default.
+- **keybind**: players click the key and press a new one; Esc cancels and Backspace clears it. Defaults look like "F5", "Ctrl+K", "Shift+Num 1" written as "Shift+NUM_ONE", or "" for none. Ctrl, Shift and Alt combine with letters, digits, F1 to F12, the number pad, navigation keys and mouse buttons 3 to 5.
+- **button**: text is the button label; confirm = true asks for a second click within three seconds.
+- Every section with values gets a Reset to defaults row.
+
+**Translations**: the English text is the key, and missing entries fall back to it.
+```lua
+local T = Hub.translate({ ru = { ["Greeting"] = "Приветствие", ["%d items"] = "%d предметов" } })
+T("Greeting"); T("%d items", 5)                           -- formats like string.format
+Hub.settings({ title = "Hello Hub", translate = T, ... }) -- labels, choices and button text get translated
+```
+Hub.language is "en" or "ru": the player's Steam language, or their pick under MISERY Mod Hub on the Mods page. It is fixed until the next start.
 
 ## 6. UI kit
 The Hub's own mods never hand-build layouts: they copy the game's live widget trees so fonts, textures and spacing match.
@@ -94,7 +110,8 @@ Hub.modal.isOpen() and Hub.modal.close() are there too; the Hub handles input wh
 1. Install the Hub once (Install.cmd in its Workshop folder).
 2. Put your folder in **MISERY\Binaries\Win64\ue4ss\Mods\MiseryModHub\mods\**.
 3. Start the game and check ue4ss\UE4SS.log for *[MiseryModHub] loaded <id>*.
-A local copy wins over a Workshop copy with the same id, so you can test an update while subscribed.
+4. Bind Reload local mods under MISERY Mod Hub on the Mods page. Pressing it reruns every local mod after removing its hooks and loops; the log lists what each unload removed.
+A local copy wins over a Workshop copy with the same id, so you can test an update while subscribed. Changes to the Hub itself and to Workshop mods still need a restart.
 
 ## 9. Publish
 - Upload the mod folder itself as the item content, with misery-mod.lua at its root.

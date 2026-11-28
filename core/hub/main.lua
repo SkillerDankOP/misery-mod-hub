@@ -1,7 +1,7 @@
 local context = ...
 
-local HUB_API = 1
-local RESCAN_SECONDS, RESCAN_LIMIT = 15, 8
+local HUB_API = 2
+local RESCAN_SECONDS, RESCAN_LIMIT, UPDATE_CHECK_SECONDS = 15, 8, 120
 
 local function log(message) print("[MiseryModHub] " .. message .. "\n") end
 
@@ -26,6 +26,10 @@ local Settings = coreRequire("settings")
 local MiseryUI = coreRequire("MiseryUI")
 local MiseryModal = coreRequire("MiseryModal")
 local Loader = coreRequire("loader")
+local Keys = coreRequire("keys")
+local Lang = coreRequire("lang")
+local T = Lang.hub
+Lang.resolve(Loader.hubId)
 local HUB_VERSION = assert(Loader.readManifest(context.core), "hub manifest unreadable").version
 Loader.hubVersion = HUB_VERSION
 Loader.libraries.MiseryUI = MiseryUI
@@ -44,6 +48,8 @@ local function makeApi(record)
     }
     function api.log(message) print("[" .. record.id .. "] " .. tostring(message) .. "\n") end
     function api.dataPath(name) return Settings.dataPath(record.id .. "." .. name) end
+    api.language = Lang.code
+    api.translate = Lang.translate
     function api.settings(schema) return Settings.register(record.id, record.name, schema) end
     function api.mods() return Loader.list() end
     function api.isLoaded(id)
@@ -57,12 +63,39 @@ local function addWorkshop(folders)
     for _, folder in ipairs(folders or {}) do Loader.add(folder, "workshop") end
 end
 
-for _, folder in ipairs(Loader.localFolders(context.home)) do Loader.add(folder, "local") end
+local localFolders = Loader.localFolders(context.home)
+local languages = {}
+for _, choice in ipairs(Lang.choices) do languages[#languages + 1] = { value = choice.value, label = T(choice.label) } end
+local hubSchema = {
+    title = "MISERY Mod Hub",
+    { key = "language", label = T("Language"), type = "choice", default = "auto", choices = languages, restart = true },
+    { key = "openLog", label = T("UE4SS log"), type = "button", text = T("Open") },
+}
+if #localFolders > 0 then
+    table.insert(hubSchema, { key = "reloadKey", label = T("Reload local mods"), type = "keybind", default = "" })
+    table.insert(hubSchema, { key = "reloadNow", label = T("Reload local mods now"), type = "button", text = T("Reload") })
+end
+local hubSettings = Settings.register(Loader.hubId, "MISERY Mod Hub", hubSchema)
+hubSettings.onPress("openLog", function()
+    local root = context.home:match("^(.*)\\Mods\\[^\\]+$")
+    if root then os.execute('start "" "' .. root .. '\\UE4SS.log"') end
+end)
+if #localFolders > 0 then
+    local function reload()
+        local loaded, total = Loader.reload(context.home, makeApi)
+        log(string.format("reloaded local mods: %d of %d loaded", loaded, total))
+    end
+    hubSettings.onPress("reloadKey", reload)
+    hubSettings.onPress("reloadNow", reload)
+end
+Loader.checkCrash()
+for _, folder in ipairs(localFolders) do Loader.add(folder, "local") end
 addWorkshop(context.workshop)
 Loader.loadPending(makeApi)
 
 coreEnv.Hub = { version = HUB_VERSION, settings = Settings, loader = Loader, ui = MiseryUI }
 coreRequire("menu")
+Keys.start(Settings.dispatchKey)
 
 local rescans = 0
 LoopInGameThreadWithDelay(RESCAN_SECONDS * 1000, function()
@@ -74,6 +107,7 @@ LoopInGameThreadWithDelay(RESCAN_SECONDS * 1000, function()
     Loader.loadPending(makeApi)
 end)
 LoopInGameThreadWithDelay(1000, function() pcall(Settings.poll) end)
+LoopInGameThreadWithDelay(UPDATE_CHECK_SECONDS * 1000, function() pcall(Loader.checkUpdates, context.core, HUB_VERSION) end)
 LoopInGameThreadAfterFrames(1, function()
     if MiseryModal.isOpen() then pcall(MiseryModal.poll) end
 end)

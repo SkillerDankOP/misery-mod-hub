@@ -8,11 +8,20 @@ local settings = Hub.settings({
     },
     { key = "times", label = "Repeat", type = "number", min = 1, max = 5, step = 1, default = 1 },
     { key = "ask", label = "Ask on inventory open", type = "toggle", default = false },
+    { key = "greetKey", label = "Greet now", type = "keybind", default = "Ctrl+G" },
+    { key = "clear", label = "Visit log", type = "button", text = "Clear", confirm = true },
 })
 
 local function greet()
     Hub.log(Text.repeated(settings.greeting, settings.times))
 end
+
+settings.onPress("greetKey", greet)
+settings.onPress("clear", function()
+    os.remove(Hub.dataPath("visits.txt"))
+    Hub.log("visits cleared")
+end)
+Hub.onUnload(function() Hub.log("unloaded") end)
 
 settings.onChange(function(changed)
     Hub.log("changed: " .. table.concat(changed, ", "))
