@@ -1,6 +1,6 @@
 local context = ...
 
-local HUB_API = 3
+local HUB_API = 4
 local RESCAN_SECONDS, RESCAN_LIMIT, UPDATE_CHECK_SECONDS = 15, 8, 120
 
 local function log(message) print("[MiseryModHub] " .. message .. "\n") end
@@ -81,16 +81,17 @@ end
 
 local localFolders = Loader.localFolders(context.home)
 local languages = {}
-for _, choice in ipairs(Lang.choices) do languages[#languages + 1] = { value = choice.value, label = T(choice.label) } end
+for _, choice in ipairs(Lang.choices) do languages[#languages + 1] = { value = choice.value, label = choice.label } end
 local hubSchema = {
     title = "MISERY Mod Hub",
-    { key = "language", label = T("Language"), type = "choice", default = "auto", choices = languages, restart = true },
-    { key = "openLog", label = T("UE4SS log"), type = "button", text = T("Open") },
-    { key = "diagnostics", label = T("Report for bug reports"), type = "button", text = T("Save") },
+    translate = T,
+    { key = "language", label = "Language", type = "choice", default = "auto", choices = languages, restart = true },
+    { key = "openLog", label = "UE4SS log", type = "button", text = "Open" },
+    { key = "diagnostics", label = "Report for bug reports", type = "button", text = "Save" },
 }
 if #localFolders > 0 then
-    table.insert(hubSchema, { key = "reloadKey", label = T("Reload local mods"), type = "keybind", default = "" })
-    table.insert(hubSchema, { key = "reloadNow", label = T("Reload local mods now"), type = "button", text = T("Reload") })
+    table.insert(hubSchema, { key = "reloadKey", label = "Reload local mods", type = "keybind", default = "" })
+    table.insert(hubSchema, { key = "reloadNow", label = "Reload local mods now", type = "button", text = "Reload" })
 end
 local hubSettings = Settings.register(Loader.hubId, "MISERY Mod Hub", hubSchema)
 local function ue4ssFolder()
@@ -173,14 +174,55 @@ LoopInGameThreadWithDelay(RESCAN_SECONDS * 1000, function()
     Loader.loadPending(makeApi)
 end)
 LoopInGameThreadWithDelay(1000, function() pcall(Settings.poll) end)
+local function json(value, depth)
+    local kind = type(value)
+    if kind == "number" then return value ~= value and "null" or string.format("%.6g", value) end
+    if kind == "boolean" then return tostring(value) end
+    if kind == "string" then return '"' .. value:gsub('[%c"\\]', function(char) return string.format("\\u%04x", char:byte()) end) .. '"' end
+    if kind ~= "table" or depth > 6 then return "null" end
+    if #value > 0 or next(value) == nil then
+        local parts = {}
+        for _, item in ipairs(value) do parts[#parts + 1] = json(item, depth + 1) end
+        return "[" .. table.concat(parts, ",") .. "]"
+    end
+    local keys = {}
+    for key in pairs(value) do keys[#keys + 1] = tostring(key) end
+    table.sort(keys)
+    local parts = {}
+    for _, key in ipairs(keys) do
+        local item = value[key]
+        if item == nil then item = value[tonumber(key)] end
+        parts[#parts + 1] = json(key, depth + 1) .. ":" .. json(item, depth + 1)
+    end
+    return "{" .. table.concat(parts, ",") .. "}"
+end
+
+local function dump(id)
+    local record = Loader.get(id)
+    local shared = record and record.status == "loaded" and record.shared
+    local debug = type(shared) == "table" and shared.debug
+    if type(debug) ~= "function" then return "no debug state" end
+    local ok, result = pcall(debug)
+    if not ok then return "debug failed: " .. tostring(result) end
+    local file = io.open(Settings.dataPath("hub.dump-" .. id .. ".json"), "w")
+    if not file then return "cannot write" end
+    file:write(json(result, 0))
+    file:close()
+    return "written"
+end
+
 if Settings.readFile(context.core .. "\\dev.txt") then
     local commandPath = Settings.dataPath("hub.command.txt")
     LoopInGameThreadWithDelay(500, function()
         local command = Settings.readFile(commandPath)
         if not command then return end
         os.remove(commandPath)
+        local result = "unknown"
         local id, key = command:match("^%s*press%s+([%w_]+)%s+([%w_]+)")
-        log(string.format("dev command %q: %s", command:gsub("%s+$", ""), id and tostring(Settings.pressById(id, key)) or "unknown"))
+        if id then result = tostring(Settings.pressById(id, key)) end
+        local target = command:match("^%s*dump%s+([%w_]+)")
+        if target then result = dump(target) end
+        log(string.format("dev command %q: %s", command:gsub("%s+$", ""), result))
     end)
 end
 LoopInGameThreadWithDelay(UPDATE_CHECK_SECONDS * 1000, function() pcall(Loader.checkUpdates, context.core, HUB_VERSION) end)

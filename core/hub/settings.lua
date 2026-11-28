@@ -119,18 +119,39 @@ local function validate(id, schema)
         if entry.type ~= "button" then assert(entry.default ~= nil, name .. ": default is required") end
         if entry.type == "choice" then assert(type(entry.choices) == "table" and #entry.choices > 0, name .. ": choices required") end
         if entry.type == "keybind" then assert(type(entry.default) == "string" and Keys.isValid(entry.default), name .. ": default must be a key such as \"F5\", \"Ctrl+K\" or \"\"") end
+        for _, field in ipairs({ "group", "description" }) do
+            assert(entry[field] == nil or type(entry[field]) == "string", name .. ": " .. field .. " must be a string")
+        end
     end
+    assert(schema.description == nil or type(schema.description) == "string", id .. ": description must be a string")
 end
 
 local registry, order, lastText = {}, {}, nil
+
+local function englishWords(schema)
+    local english = {}
+    for index, entry in ipairs(schema) do
+        local words = {}
+        if entry.label ~= nil then words[#words + 1] = tostring(entry.label) end
+        if entry.group then words[#words + 1] = entry.group end
+        for _, choice in ipairs(entry.choices or {}) do
+            if choice.label ~= nil then words[#words + 1] = tostring(choice.label) end
+        end
+        english[index] = words
+    end
+    return english
+end
 
 local function translateSchema(schema)
     local T = schema.translate
     if type(T) ~= "function" then return end
     if schema.title then schema.title = T(schema.title) end
+    if schema.description then schema.description = T(schema.description) end
     for _, entry in ipairs(schema) do
         if entry.label then entry.label = T(entry.label) end
         if entry.text then entry.text = T(entry.text) end
+        if entry.group then entry.group = T(entry.group) end
+        if entry.description then entry.description = T(entry.description) end
         for _, choice in ipairs(entry.choices or {}) do
             if choice.label then choice.label = T(choice.label) end
         end
@@ -139,10 +160,11 @@ end
 
 function Settings.register(id, title, schema)
     validate(id, schema)
+    local english = englishWords(schema)
     translateSchema(schema)
     local entries, current, listeners, pressers = {}, {}, {}, {}
     for _, entry in ipairs(schema) do entries[entry.key] = entry end
-    local record = { id = id, title = schema.title or title, schema = schema, current = current, listeners = listeners, entries = entries, pressers = pressers }
+    local record = { id = id, title = schema.title or title, schema = schema, english = english, current = current, listeners = listeners, entries = entries, pressers = pressers }
 
     function record.refresh(all)
         local stored = all[id] or {}
@@ -202,6 +224,7 @@ function Settings.pressById(id, key)
 end
 
 function Settings.dispatchKey(combo)
+    if Keys.muted() then return end
     for _, id in ipairs(order) do
         local record = registry[id]
         for _, entry in ipairs(record.schema) do

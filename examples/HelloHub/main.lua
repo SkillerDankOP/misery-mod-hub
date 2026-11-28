@@ -2,16 +2,18 @@ local Text = require("text")
 
 local settings = Hub.settings({
     title = "Hello Hub",
+    description = "Greets you in the mod log.",
     {
-        key = "greeting", label = "Greeting", type = "choice", default = "hello",
+        key = "greeting", label = "Greeting", type = "choice", default = "hello", group = "Greeting",
         choices = { { value = "hello", label = "Hello" }, { value = "welcome", label = "Welcome back" } },
     },
-    { key = "times", label = "Repeat", type = "number", min = 1, max = 5, step = 1, default = 1 },
-    { key = "ask", label = "Ask on inventory open", type = "toggle", default = false },
-    { key = "greetKey", label = "Greet now", type = "keybind", default = "Ctrl+G" },
-    { key = "clear", label = "Visit log", type = "button", text = "Clear", confirm = true },
-    { key = "mark", label = "Map and Compass marker", type = "button", text = "Mark here" },
-    { key = "count", label = "Storage Overhaul items nearby", type = "button", text = "Count" },
+    { key = "times", label = "Repeat", type = "number", min = 1, max = 5, step = 1, default = 1, group = "Greeting" },
+    { key = "ask", label = "Ask on inventory open", type = "toggle", default = false, group = "Greeting",
+      description = "Opens a dialog that sets Repeat." },
+    { key = "greetKey", label = "Greet now", type = "keybind", default = "Ctrl+G", group = "Greeting" },
+    { key = "clear", label = "Visit log", type = "button", text = "Clear", confirm = true, group = "Tools" },
+    { key = "mark", label = "Map and Compass marker", type = "button", text = "Mark here", group = "Tools" },
+    { key = "count", label = "Storage Overhaul items nearby", type = "button", text = "Count", group = "Tools" },
 })
 
 settings.onPress("count", function()

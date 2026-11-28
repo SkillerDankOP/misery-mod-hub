@@ -32,7 +32,7 @@ Your script runs unchanged at this point: FindAllOf, RegisterHook, the loop func
 - **Globals**: each Hub mod has its own global table. Globals you set stay inside your mod, so mods cannot clash, and you cannot reach another mod's globals.
 - **require** looks in your entry script's folder first, then the Hub's shared modules, then UE4SS's own.
 - **Files**: write through Hub.dataPath("name.txt") instead of paths next to your script. The Workshop folder is replaced on every update.
-- **Errors**: an error while loading stops only your mod and is shown under it on the Mods page. Errors inside hooks and loops are listed in the Mod log.
+- **Errors**: an error while loading stops only your mod and is shown on its page in the Mods list. Errors inside hooks and loops are listed in the Mod log.
 - **Safe mode**: if the game crashes while your mod loads twice in a row, the Hub switches it off and says why.
 
 ## 4. Turn constants into settings

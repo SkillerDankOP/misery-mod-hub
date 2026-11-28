@@ -18,18 +18,20 @@ return {
     requires = { "MiseryModHub", "SomeOtherMod" },   -- ids loaded before yours
     workshop = { SomeOtherMod = "1234567890" },      -- optional: Workshop ids shown when a requirement is missing
     hub = "1.0.0",              -- optional: oldest Hub version your mod works with
+    description = "Says hello.", -- optional: shown on your mod's page
+    author = "You",             -- optional: shown on your mod's page
 }
 ```
 The manifest runs in an empty sandbox, so keep it to plain values.
 
 ## 2. When your mod runs
 - The Hub starts once Steam reports subscriptions, usually about a second after launch and at most eight, and loads mods on the game thread.
-- Mods load in dependency order. A mod whose requirement is missing shows **Missing** on the Mods page and loads later if the requirement turns up.
+- Mods load in dependency order. A mod whose requirement is missing shows **Error** on the Mods page, its page names the missing mod, and it loads later if the requirement turns up.
 - Items that finish downloading after launch are picked up: the Hub rescans every 15 seconds for two minutes.
-- A mod that asks for a newer Hub than installed shows **Outdated** and does not run.
-- A script error stops only your mod. It is logged as *[MiseryModHub] failed <id>: <error>*, shown as **Error**, and the message appears under the mod on the Mods page.
-- Everything your mod prints, and every error raised inside its hooks and loops, also shows under **Mod log** on the Mods page, newest first.
-- Players can switch your mod off on the Mods page; it then shows **Off** and does not run at the next launch.
+- A mod that asks for a newer Hub than installed shows **Error**, its page says the Hub is too old, and it does not run.
+- A script error stops only your mod. It is logged as *[MiseryModHub] failed <id>: <error>*, shown as **Error**, and the message appears on your mod's page.
+- Everything your mod prints, and every error raised inside its hooks and loops, shows on your mod's page (last three lines) and in its **Mod log**, newest first.
+- Players can switch your mod off on its page; it then shows **Off** and does not run at the next launch.
 
 ## 3. Your environment
 - Your scripts get their own global table: globals you create stay inside your mod. Everything UE4SS provides (FindAllOf, RegisterHook, LoopInGameThreadWithDelay, ...) is readable as usual.
@@ -39,7 +41,7 @@ The manifest runs in an empty sandbox, so keep it to plain values.
 ## 4. The Hub API
 | Member | What it does |
 |---|---|
-| Hub.version, Hub.api | Hub version string and API level (3). |
+| Hub.version, Hub.api | Hub version string and API level (4). |
 | Hub.mod | A copy of your manifest. |
 | Hub.log(message) | Writes *[<your id>] message* to UE4SS.log and the Mod log. |
 | Hub.dataPath(name) | Full path for your own file: %LOCALAPPDATA%\MISERY\Saved\MiseryMods.<id>.<name>. Survives updates and reinstalls. |
@@ -60,7 +62,9 @@ HelloHub's last two buttons use both.
 ```lua
 local settings = Hub.settings({
     title = "Hello Hub",                                  -- section heading, default: your mod name
-    { key = "ask", label = "Ask on open", type = "toggle", default = false },
+    description = "Greets you when you open the menu.",   -- line at the top of your mod's page
+    { key = "ask", label = "Ask on open", type = "toggle", default = false,
+      group = "Greeting", description = "Shows a dialog first." },
     { key = "times", label = "Repeat", type = "number", min = 1, max = 5, step = 1, default = 1 },
     { key = "size", label = "Size", type = "number", min = 0.5, max = 1.5, step = 0.05, default = 1, display = "percent" },
     { key = "greeting", label = "Greeting", type = "choice", default = "hello",
@@ -80,12 +84,13 @@ Types are **toggle**, **choice**, **number**, **keybind** and **button**. Every 
 - **keybind**: players click the key and press a new one; Esc cancels and Backspace clears it. Defaults look like "F5", "Ctrl+K", "Shift+Num 1" written as "Shift+NUM_ONE", or "" for none. Ctrl, Shift and Alt combine with letters, digits, F1 to F12, the number pad, navigation keys and mouse buttons 3 to 5.
 - **button**: text is the button label; confirm = true asks for a second click within three seconds.
 - Every section with values gets a Reset to defaults row.
+- **group** puts a heading above each run of entries with the same group; the search box finds groups too. **description** adds a small line under an entry, or at the top of your mod's page when set on the schema. API level 4; older Hubs ignore both.
 
 **Translations**: the English text is the key, and missing entries fall back to it.
 ```lua
 local T = Hub.translate({ ru = { ["Greeting"] = "Приветствие", ["%d items"] = "%d предметов" } })
 T("Greeting"); T("%d items", 5)                           -- formats like string.format
-Hub.settings({ title = "Hello Hub", translate = T, ... }) -- labels, choices and button text get translated
+Hub.settings({ title = "Hello Hub", translate = T, ... }) -- labels, choices, groups, descriptions and button text get translated
 ```
 Hub.language is "en" or "ru": the player's Steam language, or their pick under MISERY Mod Hub on the Mods page. It is fixed until the next start.
 

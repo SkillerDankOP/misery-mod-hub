@@ -24,16 +24,32 @@ end
 
 local state = {
     menu = nil, button = nil, buttonAddress = nil, page = nil, rowsBox = nil, canvas = nil,
-    open = false, rows = {}, rowButtons = {}, hidden = {}, hookRegistered = false, scanTick = 0, frame = 0, view = "mods",
+    open = false, rows = {}, rowButtons = {}, retired = {}, hidden = {}, hookRegistered = false, scanTick = 0, frame = 0,
+    view = "list", filter = "all", scrolls = {},
+    search = nil, searchPinned = false, queryText = "", queryKey = "", typing = false, build = nil, shownView = nil,
 }
 
-local LOG_LINES = 120
 local SEVERITY_COLORS = {
     error = { R = 0.86, G = 0.42, B = 0.36, A = 1 },
     warning = { R = 0.86, G = 0.72, B = 0.42, A = 1 },
     info = { R = 0.74, G = 0.73, B = 0.7, A = 1 },
 }
 local PROBLEM_COLOR = { R = 0.78, G = 0.55, B = 0.4, A = 1 }
+local HEADER_COLOR = { R = 0.92, G = 0.9, B = 0.82, A = 1 }
+local GROUP_COLOR = { R = 0.8, G = 0.76, B = 0.64, A = 1 }
+
+local function fold(text)
+    return (tostring(text or ""):lower():gsub("\208([\129\144-\175])", function(byte)
+        local code = byte:byte()
+        if code == 129 then return "\209\145" end
+        if code < 160 then return "\208" .. string.char(code + 32) end
+        return "\209" .. string.char(code - 32)
+    end))
+end
+
+local function trim(text)
+    return (tostring(text or ""):match("^%s*(.-)%s*$"))
+end
 
 local function displayValue(entry, value)
     if entry.type == "toggle" then return value and T("On") or T("Off") end
@@ -107,6 +123,7 @@ local function settingAccessor(record, entry)
     local mod = record.id
     local accessor = {
         label = entry.label or entry.key,
+        description = type(entry.description) == "string" and entry.description ~= "" and entry.description or nil,
         get = function()
             local all = Settings.readAll()
             return Settings.clamp(entry, all[mod] and all[mod][entry.key])
@@ -141,14 +158,21 @@ local function resetAccessor(record)
         press = function(row)
             if confirmed(row, true) then
                 Settings.reset(record.id)
-                state.refill = true
+                state.scroll, state.refill = "keep", true
             end
         end,
     }
 end
 
-local STATUS_TEXT = { loaded = "On", disabled = "Off", error = "Error", pending = "Missing", outdated = "Outdated", external = "Elsewhere" }
 local DETAIL_LIMIT = 160
+local HUB_NAME = "MISERY Mod Hub"
+local LOG_PAGE, PREVIEW_LINES, SCROLL_FRAMES = 40, 3, 2
+local BUILD_SECONDS = 0.03
+local LIST_FILTERS = { "all", "problems", "updates", "off" }
+local LOG_FILTERS = { "all", "errors" }
+local LOG_FILTERS_MOD = { "all", "errors", "mod" }
+local FILTER_TEXT = { all = "All", problems = "Problems", updates = "Updates", off = "Off", errors = "Errors", mod = "This mod" }
+local SOURCE_TEXT = { workshop = "Workshop", ["local"] = "Local" }
 
 local function problemText(record)
     local text = tostring(record.problem or "")
@@ -158,37 +182,173 @@ local function problemText(record)
     return text
 end
 
-local function showView(view)
-    return function()
-        state.view = view
-        state.refill = true
+local function scrollBox()
+    if not valid(state.rowsBox) then return nil end
+    if MiseryUI.className(state.rowsBox) == "ScrollBox" then return state.rowsBox end
+    local parent = try(function() return state.rowsBox:GetParent() end)
+    if valid(parent) and MiseryUI.className(parent) == "ScrollBox" then return parent end
+end
+
+local function scrollOffset()
+    local scroll = scrollBox()
+    local offset = scroll and try(function() return scroll:GetScrollOffset() end)
+    return type(offset) == "number" and offset or nil
+end
+
+local function scrollTo(offset)
+    local scroll = scrollBox()
+    if not scroll then return end
+    if offset and pcall(function() scroll:SetScrollOffset(offset) end) then return end
+    pcall(function() scroll:ScrollToStart() end)
+end
+
+local function navigate(view, scroll)
+    state.scrolls[state.view] = scrollOffset()
+    state.view, state.scroll, state.refill = view, scroll, true
+end
+
+local function openMod(id)
+    state.modId = id
+    navigate("mod", "start")
+end
+
+local function backToList()
+    navigate("list", state.scrolls.list or "start")
+end
+
+local function openLog(id)
+    state.logMod, state.logFilter, state.logPage, state.logReturn = id, id and "mod" or "all", 0, state.view
+    navigate("log", "start")
+end
+
+local function backFromLog()
+    if state.logReturn == "mod" then
+        navigate("mod", state.scrolls.mod or "start")
+    else
+        backToList()
     end
 end
 
-local function logAccessor()
-    local label = T("Mod log")
-    if Logbook.errors > 0 then label = label .. "  " .. T("(%d errors)", Logbook.errors) end
-    return { label = label, get = function() return nil end, display = function() return T("Show") end, press = showView("log") }
+local function hubEntry()
+    return { id = Loader.hubId, name = HUB_NAME, version = Loader.hubVersion or "", status = "loaded", update = Loader.hubUpdate, hub = true }
+end
+
+local function entries()
+    local list = { hubEntry() }
+    for _, record in ipairs(Loader.list()) do list[#list + 1] = record end
+    return list
+end
+
+local function findEntry(id)
+    for _, record in ipairs(entries()) do
+        if record.id == id then return record end
+    end
+end
+
+local function restartPending(record, enabled)
+    return not record.hub and record.status ~= "external" and enabled ~= (record.status ~= "disabled")
+end
+
+local function statusKey(record)
+    if record.status == "external" then return "Elsewhere" end
+    if restartPending(record, Loader.isEnabled(record.id)) then return "Restart pending" end
+    if record.update then return "Update" end
+    if record.status == "loaded" then return "On" end
+    if record.status == "disabled" then return "Off" end
+    return "Error"
+end
+
+local LIST_MATCH = {
+    all = function() return true end,
+    problems = function(record) return record.problem ~= nil or record.overlap ~= nil or statusKey(record) == "Error" end,
+    updates = function(record) return record.update ~= nil end,
+    off = function(record) return not record.hub and not Loader.isEnabled(record.id) end,
+}
+
+local function isError(entry) return entry.severity == "error" end
+
+local function modMatch(id)
+    local mention = "%f[%w_]" .. id .. "%f[^%w_]"
+    return function(entry)
+        if entry.source == id then return true end
+        return id ~= Loader.hubId and entry.source == Loader.hubId and entry.text:find(mention) ~= nil
+    end
+end
+
+local function errorCount(match)
+    local _, count = Logbook.select(function(entry) return isError(entry) and (not match or match(entry)) end, 0, 0)
+    return count
+end
+
+local function logMatch()
+    if state.logFilter == "errors" then return isError end
+    if state.logFilter == "mod" and state.logMod then return modMatch(state.logMod) end
+    return nil
+end
+
+local function logLine(entry)
+    local text = entry.text:gsub("%a:[\\/][^%s\"']*[\\/]", "...\\")
+    return entry.time .. "  " .. entry.source .. ":  " .. text
 end
 
 local function buttonAccessor(label, text, press)
     return { label = label, get = function() return nil end, display = function() return text end, press = press }
 end
 
-local function modAccessor(record)
-    local initial = record.enabled
+local function choiceAccessor(label, values, current, apply)
+    return {
+        label = label,
+        get = current,
+        set = apply,
+        display = function(value) return T(FILTER_TEXT[value] or tostring(value)) end,
+        step = function(value, direction)
+            local index = 1
+            for position, item in ipairs(values) do if item == value then index = position end end
+            return values[(index - 1 + direction) % #values + 1]
+        end,
+    }
+end
+
+local function entryAccessor(record)
     return {
         label = record.name,
         version = record.version,
+        get = function() return nil end,
+        display = function() return T(statusKey(record)) end,
+        press = function() openMod(record.id) end,
+    }
+end
+
+local function enabledAccessor(record)
+    return {
+        label = T("Enabled"),
         get = function() return Loader.isEnabled(record.id) end,
         set = function(value) Loader.setEnabled(record.id, value) end,
-        display = function(value)
-            if value ~= initial then return T("Restart") end
-            if record.update then return T("Update") end
-            return STATUS_TEXT[record.status] and T(STATUS_TEXT[record.status]) or record.status
-        end,
+        display = function(value) return value and T("On") or T("Off") end,
         step = function(value) return not value end,
+        pending = function(value) return restartPending(record, value) end,
     }
+end
+
+local function logAccessor(id)
+    local label = T("Mod log")
+    local errors = errorCount(id and modMatch(id))
+    if errors > 0 then label = label .. "  " .. T("(%d errors)", errors) end
+    return buttonAccessor(label, T("Show"), function() openLog(id) end)
+end
+
+local function sourceText(record)
+    local full = not record.hub and Loader.get(record.id)
+    local legacy = full and full.manifest and full.manifest.legacy
+    if legacy then return T(legacy) end
+    local source = SOURCE_TEXT[record.source]
+    return source and T(source)
+end
+
+local function settingsRecord(id)
+    for _, record in ipairs(Settings.registered()) do
+        if record.id == id then return record end
+    end
 end
 
 local function videoTemplate()
@@ -205,9 +365,14 @@ local function videoTemplate()
     local rowIndex = try(function() return list:GetChildIndex(row) end) or 0
     local spacer = try(function() return list:GetChildAt(rowIndex + 1) end)
     local selectorRoot = MiseryUI.treeRoot(selector)
+    local scroll = list
+    if MiseryUI.className(list) ~= "ScrollBox" then
+        local parent = try(function() return list:GetParent() end)
+        scroll = valid(parent) and MiseryUI.className(parent) == "ScrollBox" and parent or nil
+    end
     return {
         page = video, root = root, row = row, list = list, label = label,
-        labelName = nameOf(label), listName = nameOf(list),
+        labelName = nameOf(label), listName = nameOf(list), scrollName = scroll and nameOf(scroll) or nil,
         selectorBox = selectorBox, selectorBoxName = nameOf(selectorBox),
         spacer = (MiseryUI.className(spacer) == "Spacer") and spacer or nil,
         title = MiseryUI.find(root, "Title_1"),
@@ -215,6 +380,17 @@ local function videoTemplate()
         next = selectorRoot and nameOf(MiseryUI.find(selectorRoot, "NextButton")) or "NextButton",
         value = selectorRoot and nameOf(MiseryUI.find(selectorRoot, "ScalerText")) or "ScalerText",
     }
+end
+
+local function spacerGap(template)
+    local height = template.spacer and try(function() return template.spacer.Size.Y end)
+    return type(height) == "number" and height or 0
+end
+
+local function labelInset(template)
+    local slot = try(function() return template.label.Slot end)
+    local padding = valid(slot) and MiseryUI.structValue(slot, "Padding", "margin")
+    return padding and padding.Left or 0
 end
 
 local function menuButtonAnchor()
@@ -242,6 +418,76 @@ local function createMenuButton(anchor, label)
     return button, text
 end
 
+local function playerHud()
+    for _, inventory in ipairs(FindAllOf("BP_PlayerInventory_C") or {}) do
+        if isInstance(inventory) then
+            local hud = try(function() return inventory.PlayerHUD end)
+            if valid(hud) then return hud end
+        end
+    end
+end
+
+local function makeSearchBox(template)
+    local box = MiseryUI.make(state.menu, "EditableTextBox")
+    if not valid(box) then return nil end
+    local hud = playerHud()
+    local lock = hud and try(function() return hud.BP_CodeLockPanel end)
+    local source = valid(lock) and try(function() return lock.TextBox end)
+    if valid(source) then MiseryUI.copyStyle(box, source) end
+    local font = MiseryUI.structValue(template.label, "Font", "font")
+    if font then
+        pcall(function()
+            local style = box.WidgetStyle
+            pcall(function() style.TextStyle.Font = font end)
+            pcall(function() style.Font = font end)
+            box.WidgetStyle = style
+        end)
+    end
+    local color = MiseryUI.structValue(template.label, "ColorAndOpacity", "slateColor")
+    if color then pcall(function() box:SetForegroundColor(color.SpecifiedColor) end) end
+    pcall(function() box:SetHintText(FText(T("Search mods and settings"))) end)
+    pcall(function() box:SetJustification(0) end)
+    pcall(function() box:SetText(FText(state.queryText or "")) end)
+    pcall(function() box:SetVisibility(VISIBLE) end)
+    return box
+end
+
+local function searchPadding(template)
+    local inset = labelInset(template)
+    return { Left = inset, Top = 0, Right = inset, Bottom = spacerGap(template) }
+end
+
+local function pinSearch(template, scroll)
+    if state.searchPinned then return nil end
+    local column = MiseryUI.make(state.menu, "VerticalBox")
+    if not valid(column) then return nil end
+    local box = makeSearchBox(template)
+    if not valid(box) then return nil end
+    local top = column:AddChildToVerticalBox(box)
+    if valid(top) then pcall(function() top:SetPadding(searchPadding(template)) end) end
+    local fill = column:AddChildToVerticalBox(scroll)
+    if valid(fill) then pcall(function() fill:SetSize({ SizeRule = 1, Value = 1 }) end) end
+    pcall(function() column:SetVisibility(SELF_HIT_TEST_INVISIBLE) end)
+    state.search, state.searchPinned = box, true
+    return column
+end
+
+local function searchFocused()
+    local box = state.search
+    if not state.open or state.view ~= "list" or not valid(box) then return false end
+    return try(function() return box:HasKeyboardFocus() end) == true
+        or try(function() return box:HasFocusedDescendants() end) == true
+end
+
+local function addSearchRow(template)
+    if not valid(state.search) then state.search = makeSearchBox(template) end
+    local box = state.search
+    if not valid(box) or not valid(state.rowsBox) then return end
+    local slot = state.rowsBox:AddChild(box)
+    if valid(slot) then pcall(function() slot:SetPadding(searchPadding(template)) end) end
+    if state.typing then pcall(function() box:SetKeyboardFocus() end) end
+end
+
 local function addVersion(template, rowBox, selector, version)
     local text = MiseryUI.clone(template.label, state.menu)
     if not valid(text) then return end
@@ -252,7 +498,7 @@ local function addVersion(template, rowBox, selector, version)
     MiseryUI.copySlot(slot, template.label)
     pcall(function() slot:SetSize({ SizeRule = 0, Value = 1 }) end)
     pcall(function() slot:SetVerticalAlignment(2) end)
-    local gap = template.spacer and (try(function() return template.spacer.Size.Y end) or 0) or 0
+    local gap = spacerGap(template)
     local padding = try(function() return template.label.Slot.Padding end)
     pcall(function()
         slot:SetPadding({ Left = gap * 2, Top = padding and padding.Top or 0, Right = gap * 2, Bottom = padding and padding.Bottom or 0 })
@@ -283,51 +529,6 @@ end
 local function rowLabel(accessor, value)
     if accessor.pending and accessor.pending(value) then return accessor.label .. " (" .. T("restart") .. ")" end
     return accessor.label
-end
-
-local function addSettingRow(template, accessor)
-    local wrap = { [template.labelName] = function(text) return MiseryUI.fitText(state.menu, text) end }
-    local row, map = MiseryUI.clone(template.row, state.menu, { wrap = wrap })
-    if not valid(row) then return end
-    local value = accessor.get()
-    MiseryUI.setText(map[template.labelName], rowLabel(accessor, value))
-    MiseryUI.setText(map[template.value], accessor.display(value))
-    MiseryUI.copySlot(state.rowsBox:AddChild(row), template.row)
-    if template.spacer then
-        local spacer = MiseryUI.clone(template.spacer, state.menu)
-        MiseryUI.copySlot(state.rowsBox:AddChild(spacer), template.spacer)
-    end
-    local entry = {
-        accessor = accessor, value = value, text = map[template.value], labelText = map[template.labelName],
-        back = map[template.back], next = map[template.next], backDown = false, nextDown = false,
-    }
-    local selector = map[template.selectorBoxName]
-    local rowBox = valid(selector) and try(function() return selector:GetParent() end)
-    if valid(rowBox) and accessor.version then addVersion(template, rowBox, selector, accessor.version) end
-    if valid(rowBox) and accessor.press then
-        local anchor = menuButtonAnchor()
-        local button, text = nil, nil
-        if anchor then button, text = createMenuButton(anchor, accessor.display(value)) end
-        if valid(button) then
-            selector:SetVisibility(COLLAPSED)
-            MiseryUI.copySlot(rowBox:AddChild(sized(button, selectorWidth(template))), template.selectorBox)
-            entry.text, entry.back, entry.next, entry.button = text, nil, nil, button
-            state.rowButtons[button:GetAddress()] = entry
-        end
-    end
-    state.rows[#state.rows + 1] = entry
-end
-
-local function addHeaderRow(template, title)
-    local header = MiseryUI.clone(template.label, state.menu)
-    if not valid(header) then return end
-    MiseryUI.setText(header, title)
-    pcall(function() header:SetColorAndOpacity({ SpecifiedColor = { R = 0.92, G = 0.9, B = 0.82, A = 1 }, ColorUseRule = 0 }) end)
-    local slot = state.rowsBox:AddChild(header)
-    MiseryUI.copySlot(slot, template.label)
-    local rowPadding = try(function() return template.label.Slot.Padding end)
-    local top = template.spacer and (try(function() return template.spacer.Size.Y end) or 0) or 0
-    pcall(function() slot:SetPadding({ Left = rowPadding and rowPadding.Left or 0, Top = top * 2, Right = 0, Bottom = top }) end)
 end
 
 local function listWidth(template)
@@ -381,8 +582,9 @@ local function splitText(text, limit)
 end
 
 local function addDetailRow(template, text, color, indent, gapScale)
+    if not valid(state.rowsBox) then return end
     local rowPadding = try(function() return template.label.Slot.Padding end)
-    local gap = template.spacer and (try(function() return template.spacer.Size.Y end) or 0) or 0
+    local gap = spacerGap(template)
     local left = (rowPadding and rowPadding.Left or 0) * (indent or 2)
     local function place(line, last)
         local slot = state.rowsBox:AddChild(line)
@@ -407,52 +609,247 @@ local function addDetailRow(template, text, color, indent, gapScale)
     end
 end
 
-local function fillLog(template)
-    MiseryUI.clear(state.rowsBox)
-    state.rows, state.rowButtons = {}, {}
-    addHeaderRow(template, T("Mod log"))
-    pcall(addSettingRow, template, buttonAccessor(T("Installed mods"), T("Back"), showView("mods")))
-    pcall(addSettingRow, template, buttonAccessor(T("Newest first, last %d lines", LOG_LINES), T("Refresh"), showView("log")))
-    local entries = Logbook.recent(LOG_LINES)
-    if #entries == 0 then addHeaderRow(template, T("None found")) end
-    for _, entry in ipairs(entries) do
-        local text = entry.text:gsub("%a:[\\/][^%s\"']*[\\/]", "...\\")
-        local line = entry.time .. "  " .. entry.source .. ":  " .. text
-        pcall(addDetailRow, template, line, SEVERITY_COLORS[entry.severity], 1, 0.4)
+local function addSettingRow(template, accessor)
+    if not valid(state.rowsBox) then return end
+    local wrap = { [template.labelName] = function(text) return MiseryUI.fitText(state.menu, text) end }
+    local row, map = MiseryUI.clone(template.row, state.menu, { wrap = wrap })
+    if not valid(row) then return end
+    local value = accessor.get()
+    MiseryUI.setText(map[template.labelName], rowLabel(accessor, value))
+    MiseryUI.setText(map[template.value], accessor.display(value))
+    MiseryUI.copySlot(state.rowsBox:AddChild(row), template.row)
+    if accessor.description then
+        pcall(addDetailRow, template, accessor.description, SEVERITY_COLORS.info, 2, 1)
+    elseif template.spacer then
+        local spacer = MiseryUI.clone(template.spacer, state.menu)
+        MiseryUI.copySlot(state.rowsBox:AddChild(spacer), template.spacer)
+    end
+    local entry = {
+        accessor = accessor, value = value, text = map[template.value], labelText = map[template.labelName],
+        back = map[template.back], next = map[template.next], backDown = false, nextDown = false,
+    }
+    local selector = map[template.selectorBoxName]
+    local rowBox = valid(selector) and try(function() return selector:GetParent() end)
+    if valid(rowBox) and accessor.version then addVersion(template, rowBox, selector, accessor.version) end
+    if valid(rowBox) and accessor.press then
+        local anchor = menuButtonAnchor()
+        local button, text = nil, nil
+        if anchor then button, text = createMenuButton(anchor, accessor.display(value)) end
+        if valid(button) then
+            selector:SetVisibility(COLLAPSED)
+            MiseryUI.copySlot(rowBox:AddChild(sized(button, selectorWidth(template))), template.selectorBox)
+            entry.text, entry.back, entry.next, entry.button = text, nil, nil, button
+            state.rowButtons[button:GetAddress()] = entry
+        end
+    end
+    state.rows[#state.rows + 1] = entry
+end
+
+local function addHeaderRow(template, title, color)
+    if not valid(state.rowsBox) then return end
+    local header = MiseryUI.clone(template.label, state.menu)
+    if not valid(header) then return end
+    MiseryUI.setText(header, title)
+    pcall(function() header:SetColorAndOpacity({ SpecifiedColor = color or HEADER_COLOR, ColorUseRule = 0 }) end)
+    local slot = state.rowsBox:AddChild(header)
+    MiseryUI.copySlot(slot, template.label)
+    local rowPadding = try(function() return template.label.Slot.Padding end)
+    local top = spacerGap(template)
+    pcall(function() slot:SetPadding({ Left = rowPadding and rowPadding.Left or 0, Top = top * 2, Right = 0, Bottom = top }) end)
+end
+
+local function addRow(template, accessor, name)
+    local ok, problem = pcall(addSettingRow, template, accessor)
+    if not ok then log("row " .. tostring(name or accessor.label) .. " failed: " .. tostring(problem)) end
+end
+
+local function put(fn, ...)
+    local build = state.build
+    if build then build.queue[#build.queue + 1] = table.pack(fn, ...) end
+end
+
+local function addLogLines(template, lines)
+    for _, entry in ipairs(lines) do
+        put(addDetailRow, template, logLine(entry), SEVERITY_COLORS[entry.severity], 1, 0.4)
     end
 end
 
-local function fillRows(template)
+local function matches(words, needle)
+    for _, word in ipairs(words) do
+        if fold(word):find(needle, 1, true) then return true end
+    end
+    return false
+end
+
+local function entryWords(record, index, entry)
+    local words = { tostring(entry.label or entry.key) }
+    if type(entry.group) == "string" then words[#words + 1] = entry.group end
+    for _, choice in ipairs(type(entry.choices) == "table" and entry.choices or {}) do
+        if choice.label ~= nil then words[#words + 1] = tostring(choice.label) end
+    end
+    for _, word in ipairs(record.english and record.english[index] or {}) do words[#words + 1] = word end
+    return words
+end
+
+local function fillSearch(template, needle)
+    put(addHeaderRow, template, T("Search results"))
+    local names, found = {}, 0
+    for _, record in ipairs(entries()) do
+        names[record.id] = record.name
+        if matches({ record.name, record.id }, needle) then
+            found = found + 1
+            put(addRow, template, entryAccessor(record), record.id)
+        end
+    end
+    for _, settings in ipairs(Settings.registered()) do
+        local headed = false
+        for index, entry in ipairs(settings.schema) do
+            if matches(entryWords(settings, index, entry), needle) then
+                if not headed then
+                    headed = true
+                    put(addHeaderRow, template, names[settings.id] or settings.title or settings.id)
+                end
+                found = found + 1
+                put(addRow, template, settingAccessor(settings, entry), settings.id .. "." .. tostring(entry.key))
+            end
+        end
+    end
+    if found == 0 then put(addHeaderRow, template, T("No matches")) end
+end
+
+local function fillList(template)
+    if not state.searchPinned then put(addSearchRow, template) end
+    if state.queryKey ~= "" then return fillSearch(template, state.queryKey) end
+    put(addHeaderRow, template, T("Installed mods"))
+    put(addRow, template, choiceAccessor(T("Filter"), LIST_FILTERS, function() return state.filter end, function(value)
+        state.filter = value
+        navigate("list", "start")
+    end))
+    local match, shown = LIST_MATCH[state.filter] or LIST_MATCH.all, 0
+    for _, record in ipairs(entries()) do
+        if match(record) then
+            shown = shown + 1
+            put(addRow, template, entryAccessor(record), record.id)
+        end
+    end
+    if shown == 0 then put(addHeaderRow, template, T("None found")) end
+    put(addRow, template, logAccessor(nil))
+end
+
+local function fillMod(template)
+    local record = findEntry(state.modId)
+    put(addRow, template, buttonAccessor(T("Installed mods"), T("Back"), backToList))
+    if not record then
+        put(addHeaderRow, template, T("None found"))
+        return
+    end
+    put(addHeaderRow, template, record.name)
+    local settings = settingsRecord(record.id)
+    local info = SEVERITY_COLORS.info
+    if record.description then put(addDetailRow, template, record.description, info) end
+    local summary = settings and settings.schema.description
+    if type(summary) == "string" and summary ~= "" then put(addDetailRow, template, summary, info) end
+    if record.author then put(addDetailRow, template, T("Author: %s", record.author), info) end
+    local source = sourceText(record)
+    if source then put(addDetailRow, template, T("Source: %s", source), info) end
+    if record.problem then put(addDetailRow, template, problemText(record)) end
+    if record.overlap then put(addDetailRow, template, record.overlap, SEVERITY_COLORS.warning) end
+    if record.update then
+        local notice = record.hub and T("MISERY Mod Hub %s downloaded; restart the game to use it", record.update)
+            or T("%s downloaded; restart the game to use it", record.update)
+        put(addDetailRow, template, notice)
+    end
+    if not record.hub then put(addRow, template, enabledAccessor(record), record.id) end
+    if settings then
+        local hasValues, group = false, nil
+        for _, entry in ipairs(settings.schema) do
+            local name = type(entry.group) == "string" and entry.group ~= "" and entry.group or nil
+            if name and name ~= group then put(addHeaderRow, template, name, GROUP_COLOR) end
+            group = name
+            put(addRow, template, settingAccessor(settings, entry), settings.id .. "." .. tostring(entry.key))
+            hasValues = hasValues or entry.type ~= "button"
+        end
+        if hasValues then put(addRow, template, resetAccessor(settings)) end
+    end
+    put(addRow, template, logAccessor(record.id))
+    addLogLines(template, (Logbook.select(modMatch(record.id), 0, PREVIEW_LINES)))
+end
+
+local function pageButton(label, text, step)
+    return buttonAccessor(label, text, function()
+        state.logPage = math.max(0, (state.logPage or 0) + step)
+        navigate("log", "start")
+    end)
+end
+
+local function fillLog(template)
+    put(addHeaderRow, template, T("Mod log"))
+    local origin = state.logReturn == "mod" and findEntry(state.modId)
+    put(addRow, template, buttonAccessor(origin and origin.name or T("Installed mods"), T("Back"), backFromLog))
+    put(addRow, template, choiceAccessor(T("Filter"), state.logMod and LOG_FILTERS_MOD or LOG_FILTERS, function() return state.logFilter end, function(value)
+        state.logFilter, state.logPage = value, 0
+        navigate("log", "start")
+    end))
+    local match = logMatch()
+    state.logPage = state.logPage or 0
+    local lines, total = Logbook.select(match, state.logPage * LOG_PAGE, LOG_PAGE)
+    if #lines == 0 and state.logPage > 0 then
+        state.logPage = 0
+        lines, total = Logbook.select(match, 0, LOG_PAGE)
+    end
+    local first = state.logPage * LOG_PAGE
+    local range = T("Newest first, lines %d-%d of %d", math.min(first + 1, total), first + #lines, total)
+    put(addRow, template, buttonAccessor(range, T("Refresh"), function() navigate("log", "start") end))
+    if state.logPage > 0 then put(addRow, template, pageButton(T("Newer lines"), T("Newer"), -1)) end
+    if first + #lines < total then put(addRow, template, pageButton(T("Older lines"), T("Older"), 1)) end
+    if #lines == 0 then put(addHeaderRow, template, T("None found")) end
+    addLogLines(template, lines)
+end
+
+local FILLS = { list = fillList, mod = fillMod, log = fillLog }
+
+local function retireButtons()
+    state.retired = state.rowButtons
+    state.rows, state.rowButtons, state.pendingScroll, state.build = {}, {}, nil, nil
+end
+
+local function stepBuild()
+    local build = state.build
+    if not build then return end
+    local deadline = os.clock() + BUILD_SECONDS
+    while build.index <= #build.queue do
+        local item = build.queue[build.index]
+        build.index = build.index + 1
+        local ok, problem = pcall(item[1], table.unpack(item, 2, item.n))
+        if not ok then log("page " .. tostring(state.view) .. " row failed: " .. tostring(problem)) end
+        if state.build ~= build or os.clock() >= deadline then return end
+    end
+    state.build = nil
+    local offset = type(build.scroll) == "number" and build.scroll > 0 and build.scroll or nil
+    scrollTo(offset)
+    state.pendingScroll = offset and { offset = offset, frames = SCROLL_FRAMES } or nil
+end
+
+local function showSearch()
+    local box = state.search
+    if not valid(box) then return end
+    if state.searchPinned then pcall(function() box:SetVisibility(state.view == "list" and VISIBLE or COLLAPSED) end) end
+    if state.view == "list" and state.shownView ~= "list" then pcall(function() box:SetText(FText(state.queryText)) end) end
+end
+
+local function render()
+    local scroll = state.scroll
+    if scroll == "keep" then scroll = scrollOffset() end
+    state.scroll = nil
+    Keys.cancelCapture()
+    retireButtons()
     MiseryUI.clear(state.rowsBox)
-    state.rows, state.rowButtons = {}, {}
-    addHeaderRow(template, T("Installed mods"))
-    for _, update in ipairs(Loader.updates) do
-        if update.id == Loader.hubId then pcall(addDetailRow, template, T("MISERY Mod Hub %s downloaded; restart the game to use it", update.version)) end
-    end
-    local mods = Loader.list()
-    if #mods == 0 then addHeaderRow(template, T("None found")) end
-    for _, record in ipairs(mods) do
-        local ok, problem = pcall(addSettingRow, template, modAccessor(record))
-        if not ok then log("row " .. record.id .. " failed: " .. tostring(problem)) end
-        if record.update then
-            pcall(addDetailRow, template, T("%s downloaded; restart the game to use it", record.update))
-        elseif record.problem and record.status ~= "loaded" then
-            pcall(addDetailRow, template, problemText(record))
-        elseif record.overlap then
-            pcall(addDetailRow, template, record.overlap, SEVERITY_COLORS.warning)
-        end
-    end
-    pcall(addSettingRow, template, logAccessor())
-    for _, record in ipairs(Settings.registered()) do
-        addHeaderRow(template, record.title or record.id)
-        for _, entry in ipairs(record.schema) do
-            local ok, problem = pcall(addSettingRow, template, settingAccessor(record, entry))
-            if not ok then log("row " .. record.id .. "." .. tostring(entry.key) .. " failed: " .. tostring(problem)) end
-        end
-        local hasValues = false
-        for _, entry in ipairs(record.schema) do hasValues = hasValues or entry.type ~= "button" end
-        if hasValues then pcall(addSettingRow, template, resetAccessor(record)) end
-    end
+    showSearch()
+    state.shownView = state.view
+    state.build = { queue = {}, index = 1, scroll = scroll }
+    local ok, problem = pcall(FILLS[state.view] or fillList, state.template)
+    if not ok then log("page " .. tostring(state.view) .. " failed: " .. tostring(problem)) end
+    stepBuild()
 end
 
 local function buildPage()
@@ -460,9 +857,15 @@ local function buildPage()
     if not template then return false end
     local canvas = try(function() return template.page:GetParent() end)
     if not valid(canvas) then return false end
+    state.search, state.searchPinned = nil, false
+    local wrap = {}
+    if template.scrollName and template.scrollName ~= "" then
+        wrap[template.scrollName] = function(scroll) return pinSearch(template, scroll) end
+    end
     local root, map = MiseryUI.clone(template.root, state.menu, {
         leaf = { [template.listName] = true },
         hide = function(_, _, kind) return kind == "Button" end,
+        wrap = wrap,
     })
     if not valid(root) or not valid(map[template.listName]) then return false end
     if template.title then MiseryUI.setText(map[nameOf(template.title)], T("MODS")) end
@@ -470,6 +873,7 @@ local function buildPage()
     MiseryUI.copySlot(slot, template.page)
     root:SetVisibility(COLLAPSED)
     state.page, state.rowsBox, state.canvas, state.template = root, map[template.listName], canvas, template
+    if not state.searchPinned then log("search box goes inside the list") end
     return true
 end
 
@@ -518,8 +922,10 @@ end
 
 local function closePage(restoreNow)
     if not state.open then return end
-    state.open = false
+    state.open, state.refill, state.typing, state.shownView = false, false, false, nil
     Keys.cancelCapture()
+    Keys.setMuted(false)
+    retireButtons()
     if valid(state.page) then state.page:SetVisibility(COLLAPSED) end
     if restoreNow then
         restoreHidden(state.hidden)
@@ -549,8 +955,9 @@ local function openPage()
             page:SetVisibility(COLLAPSED)
         end
     end
-    state.view = "mods"
-    fillRows(state.template)
+    state.view, state.scroll, state.scrolls, state.refill = "list", "start", {}, false
+    state.queryText, state.queryKey, state.shownView = "", "", nil
+    render()
     state.page:SetVisibility(SELF_HIT_TEST_INVISIBLE)
     state.open = true
 end
@@ -560,13 +967,16 @@ local function registerHook()
     local ok, problem = pcall(function()
         RegisterHook(MENU_BUTTON_CLICK, function(context)
             local clicked = context:get()
-            local entry = valid(clicked) and state.rowButtons[clicked:GetAddress()]
+            local key = valid(clicked) and clicked:GetAddress() or nil
+            local entry = key and state.rowButtons[key]
             if entry then
+                if state.refill then return end
                 local ok, problem = pcall(entry.accessor.press, entry, 1)
                 if not ok then log("button failed: " .. tostring(problem)) end
                 return
             end
-            if valid(clicked) and clicked:GetAddress() == state.buttonAddress then
+            if key and state.retired[key] then return end
+            if key and key == state.buttonAddress then
                 if state.open then closePage(true) else openPage() end
             elseif state.open then
                 closePage(false)
@@ -583,13 +993,32 @@ local function findMenu()
     end
 end
 
+local function pollSearch()
+    local box = state.search
+    if state.view ~= "list" or state.build or not valid(box) then return end
+    local text = try(function() return box:GetText():ToString() end)
+    if type(text) ~= "string" or text == state.queryText then return end
+    state.queryText = text
+    local key = fold(trim(text))
+    if key == state.queryKey then return end
+    state.queryKey = key
+    state.scroll, state.refill = "start", true
+end
+
 local function pollRows()
     if state.refill then
         state.refill = false
-        if state.view == "log" then fillLog(state.template) else fillRows(state.template) end
-        local scroll = try(function() return state.rowsBox:GetParent() end)
-        if valid(scroll) and MiseryUI.className(scroll) == "ScrollBox" then pcall(function() scroll:ScrollToStart() end) end
+        render()
         return
+    end
+    if state.build then stepBuild() end
+    local pending = state.pendingScroll
+    if pending then
+        pending.frames = pending.frames - 1
+        if pending.frames <= 0 then
+            state.pendingScroll = nil
+            scrollTo(pending.offset)
+        end
     end
     for _, row in ipairs(state.rows) do
         if row.armedUntil and os.clock() > row.armedUntil then
@@ -610,10 +1039,11 @@ local function pollRows()
             end
             row[side.flag] = down
         end
+        if state.refill then return end
     end
 end
 
-local function tick()
+local function update()
     state.frame = state.frame + 1
     if valid(state.menu) and not state.open and state.frame % 30 == 0 and try(function() return state.menu:IsInViewport() end) ~= true then
         state.menu = nil
@@ -626,7 +1056,9 @@ local function tick()
         state.menu = menu
         if address(menu) ~= state.menuAddress then
             state.menuAddress = address(menu)
-            state.button, state.buttonAddress, state.page, state.rowsBox, state.open, state.rows = nil, nil, nil, nil, false, {}
+            state.button, state.buttonAddress, state.page, state.rowsBox, state.open, state.refill = nil, nil, nil, nil, false, false
+            state.rows, state.rowButtons, state.retired, state.pendingScroll, state.build = {}, {}, {}, nil, nil
+            state.search, state.searchPinned, state.shownView = nil, false, nil
         end
     end
     settlePendingRestore()
@@ -652,12 +1084,20 @@ local function tick()
         for _, page in ipairs(centerPages()) do
             if isShown(page) then closePage(false); return end
         end
+        pollSearch()
     end
+    state.typing = searchFocused()
     pollRows()
+end
+
+local function tick()
+    state.typing = false
+    update()
 end
 
 LoopInGameThreadAfterFrames(1, function()
     local ok, problem = pcall(tick)
+    Keys.setMuted(state.typing)
     if not ok and not state.reported then
         state.reported = true
         log("tick failed: " .. tostring(problem))

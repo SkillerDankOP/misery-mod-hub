@@ -8,6 +8,8 @@
 ---@field requires string[]
 ---@field workshop table<string, string>
 ---@field hub string?
+---@field description string? One or two sentences on the mod's page in the Mods menu; API level 4.
+---@field author string? Shown on the mod's page; API level 4.
 
 ---@class HubChoice
 ---@field value any
@@ -26,10 +28,13 @@
 ---@field text string? Button label.
 ---@field confirm boolean? Button asks for a second click.
 ---@field restart boolean?
+---@field group string? Heading over each run of entries that share it; searchable; API level 4.
+---@field description string? Small line under the row; API level 4.
 
 ---@class HubSettingsSchema
 ---@field title string?
----@field translate fun(text: string, ...: any): string?
+---@field description string? Line at the top of the mod's page; API level 4.
+---@field translate fun(text: string, ...: any): string? Also translates group and description.
 ---@field [integer] HubSettingEntry
 
 ---@class HubSettings
@@ -60,6 +65,8 @@ function HubSettings.values() end
 ---@field overlap string?
 ---@field enabled boolean
 ---@field update string?
+---@field description string? From the manifest; API level 4.
+---@field author string? From the manifest; API level 4.
 
 ---@class HubPlayerFile
 ---@field name string
@@ -174,7 +181,7 @@ function MiseryStorageShared.places() end
 
 ---@class HubApi
 ---@field version string Hub version.
----@field api integer API level, 3 since Hub 1.3.0.
+---@field api integer API level, 4 since Hub 1.5.0.
 ---@field mod HubManifest Copy of this mod's manifest.
 ---@field language "en"|"ru"
 ---@field ui HubUI

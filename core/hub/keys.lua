@@ -27,7 +27,7 @@ for _, name in ipairs(NAMES) do
     for _, modifier in ipairs(MODIFIERS) do valid[modifier.prefix .. name] = true end
 end
 
-local capture, dispatch, started = nil, nil, false
+local capture, dispatch, started, muted = nil, nil, false, false
 
 function Keys.isValid(combo)
     return combo == "" or valid[combo] == true
@@ -52,7 +52,15 @@ local function fire(combo)
         done(combo)
         return
     end
-    if dispatch then dispatch(combo) end
+    if dispatch and not muted then dispatch(combo) end
+end
+
+function Keys.setMuted(value)
+    muted = value == true
+end
+
+function Keys.muted()
+    return muted
 end
 
 function Keys.start(onKey)

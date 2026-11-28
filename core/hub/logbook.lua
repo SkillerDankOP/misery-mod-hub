@@ -38,6 +38,19 @@ function Logbook.recent(limit)
     return list
 end
 
+function Logbook.select(match, offset, limit)
+    local list, found = {}, 0
+    local stored = math.min(Logbook.count, Logbook.limit)
+    for index = 0, stored - 1 do
+        local entry = Logbook.entries[(Logbook.count - 1 - index) % Logbook.limit + 1]
+        if entry and (not match or match(entry)) then
+            found = found + 1
+            if found > offset and #list < limit then list[#list + 1] = entry end
+        end
+    end
+    return list, found
+end
+
 function Logbook.guard(source, callback)
     return function(...)
         local results = table.pack(pcall(callback, ...))

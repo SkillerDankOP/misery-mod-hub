@@ -572,10 +572,13 @@ end
 function Loader.list()
     local copy = {}
     for _, record in ipairs(records) do
+        local manifest = record.manifest or {}
         copy[#copy + 1] = {
             id = record.id, name = record.name, version = record.version, source = record.source,
             status = record.status, problem = record.problem, enabled = Loader.isEnabled(record.id), update = record.update,
             overlap = record.overlap,
+            description = type(manifest.description) == "string" and manifest.description ~= "" and manifest.description or nil,
+            author = type(manifest.author) == "string" and manifest.author ~= "" and manifest.author or nil,
         }
     end
     return copy

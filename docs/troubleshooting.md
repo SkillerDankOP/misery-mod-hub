@@ -18,15 +18,15 @@ UE4SS starts through a file called **dwmapi.dll** next to the game's exe, which 
 A game update can break UE4SS until it is updated. Run **Uninstall.cmd** from the Hub's Workshop folder to play without mods, and install again once the Hub page reports a fix. Your settings stay where they are.
 
 ## What the Mods page tells you
+The Mods page lists every mod with its status. Click the status to open that mod's page: its switch, settings, the reason for any problem and its latest log lines. The Filter row narrows the list to problems, updates or mods you switched off.
 | Status | Meaning |
 |---|---|
 | On | Loaded and running. |
-| Off | You switched it off. Switch it on and restart. |
-| Restart | You changed On/Off; it applies at the next launch. |
-| Missing | It needs another mod. The line underneath names it, often with its Workshop item number. |
-| Outdated | It needs a newer MISERY Mod Hub. Steam updates the Hub on its own; restart Steam if it does not. |
+| Off | You switched it off. Switch it on on its page and restart. |
+| Restart pending | You changed its switch; it applies at the next launch. |
+| Update | Steam downloaded a new version during play; restart the game to use it. |
 | Elsewhere | Something else already runs this mod: Mods Framework, or a copy of the mod in ue4ss\Mods. Remove that to run it through the Hub. |
-| Error | The mod failed to start. The line underneath and the Mod log on the same page show why; report it to that mod's author. |
+| Error | The mod did not start. Its page says why: a missing required mod (often with its Workshop item number), a Hub that is too old (Steam updates it on its own; restart Steam if not), or a script error to report to that mod's author. |
 
 ## A mod I just subscribed to does not show up
 The Hub checks for finished downloads for two minutes after the game starts. If Steam took longer, restart the game.
