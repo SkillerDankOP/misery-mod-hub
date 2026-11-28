@@ -15,6 +15,7 @@ The loader, mod manager and settings menu for MISERY mods. Install it once; ever
 - **Settings**: every mod's options on one page, built from the game's own menu widgets. Changes apply within a second.
 - **Self-updating**: the Hub loads its own code from this item, so Workshop updates arrive without reinstalling. When Steam downloads an update mid-game, the Mods button says so.
 - **Safe mode**: a mod that crashes the game while loading twice in a row is switched off, with a note on the Mods page.
+- **Mod log**: recent messages and errors from every Hub mod, readable in game on the Mods page.
 - **English and Russian**: follows your Steam language, or pick one on the Mods page.
 
 ## Hub mods
@@ -24,7 +25,7 @@ The loader, mod manager and settings menu for MISERY mods. Install it once; ever
 - [Survival Info: Crops, Fuel, Item Details](https://steamcommunity.com/sharedfiles/filedetails/?id=3847287835)
 
 ## For modders
-A Hub mod is a folder with a **misery-mod.lua** manifest and Lua scripts. Each mod gets a **Hub** table: settings on the Mods page (including rebindable keys and buttons), translations, data files, logging, dependencies, a hot reload key for local testing, and the UI kit these mods use to copy the game's own widgets and show game-style dialogs. Start with the [modding guide](docs/modding.md) and the HelloHub example in the source repo.
+A Hub mod is a folder with a **misery-mod.lua** manifest and Lua scripts. Each mod gets a **Hub** table: settings on the Mods page (including rebindable keys and buttons), translations, data files, logging, dependencies, a hot reload key for local testing, and the UI kit these mods use to copy the game's own widgets and show game-style dialogs. Start with the [modding guide](docs/modding.md) and the HelloHub example in the source repo; NewMod.cmd next to it copies the example under your own id. Coming from the Mods Framework? The [porting guide](docs/porting.md) walks through the move.
 
 ## Trouble?
 The [troubleshooting guide](docs/troubleshooting.md) covers a missing Mods button, antivirus, game updates and resets.
@@ -42,6 +43,7 @@ The [troubleshooting guide](docs/troubleshooting.md) covers a missing Mods butto
 - `bootstrap/`: the small UE4SS mod the installer copies to `ue4ss/Mods/MiseryModHub`.
 - `install/`: `Install.cmd`, `Uninstall.cmd` and the PowerShell script they run.
 - `examples/HelloHub/`: a complete small Hub mod to copy from.
+- `examples/NewMod.cmd`: copies HelloHub into the game's local mods folder under a new id and name.
 - `docs/`: the modding and troubleshooting guides.
 
 ## Steam Workshop

@@ -1,0 +1,59 @@
+local Logbook = { limit = 300, count = 0, errors = 0, entries = {} }
+
+local TEXT_LIMIT = 400
+local ERROR_WORDS = { "error", "failed", "traceback", "exception", "crash" }
+
+local original = rawget(_G, "MiseryHubPrint") or print
+rawset(_G, "MiseryHubPrint", original)
+
+local function severityOf(text)
+    local lower = text:lower()
+    for _, word in ipairs(ERROR_WORDS) do
+        if lower:find(word, 1, true) then return "error" end
+    end
+    if lower:find("warn", 1, true) or lower:find("skipped", 1, true) then return "warning" end
+    return "info"
+end
+
+function Logbook.add(text, severity, source)
+    text = tostring(text or ""):gsub("%s+$", "")
+    if text == "" then return end
+    local tag, rest = text:match("^%[([^%]]+)%]%s*(.*)$")
+    if tag then source, text = source or tag, rest end
+    if #text > TEXT_LIMIT then text = text:sub(1, TEXT_LIMIT - 3) .. "..." end
+    severity = severity or severityOf(text)
+    Logbook.count = Logbook.count + 1
+    Logbook.entries[(Logbook.count - 1) % Logbook.limit + 1] = {
+        time = os.date("%H:%M:%S"), source = source or "Lua", text = text, severity = severity,
+    }
+    if severity == "error" then Logbook.errors = Logbook.errors + 1 end
+end
+
+function Logbook.recent(limit)
+    local list = {}
+    local stored = math.min(Logbook.count, Logbook.limit)
+    for offset = 0, math.min(stored, limit or stored) - 1 do
+        list[#list + 1] = Logbook.entries[(Logbook.count - 1 - offset) % Logbook.limit + 1]
+    end
+    return list
+end
+
+function Logbook.guard(source, callback)
+    return function(...)
+        local results = table.pack(pcall(callback, ...))
+        if not results[1] then
+            pcall(Logbook.add, tostring(results[2]), "error", source)
+            error(results[2], 0)
+        end
+        return table.unpack(results, 2, results.n)
+    end
+end
+
+_G.print = function(...)
+    original(...)
+    local parts = table.pack(...)
+    for index = 1, parts.n do parts[index] = tostring(parts[index]) end
+    pcall(Logbook.add, table.concat(parts, " ", 1, parts.n))
+end
+
+return Logbook

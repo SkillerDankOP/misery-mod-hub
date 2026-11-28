@@ -22,6 +22,7 @@ local function coreRequire(name)
 end
 coreEnv.require = coreRequire
 
+coreRequire("logbook")
 local Settings = coreRequire("settings")
 local MiseryUI = coreRequire("MiseryUI")
 local MiseryModal = coreRequire("MiseryModal")

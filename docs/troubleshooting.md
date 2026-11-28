@@ -25,7 +25,7 @@ A game update can break UE4SS until it is updated. Run **Uninstall.cmd** from th
 | Restart | You changed On/Off; it applies at the next launch. |
 | Missing | It needs another mod. The line underneath names it, often with its Workshop item number. |
 | Outdated | It needs a newer MISERY Mod Hub. Steam updates the Hub on its own; restart Steam if it does not. |
-| Error | The mod failed to start. The line underneath and UE4SS.log show why; report it to that mod's author. |
+| Error | The mod failed to start. The line underneath and the Mod log on the same page show why; report it to that mod's author. |
 
 ## A mod I just subscribed to does not show up
 The Hub checks for finished downloads for two minutes after the game starts. If Steam took longer, restart the game.

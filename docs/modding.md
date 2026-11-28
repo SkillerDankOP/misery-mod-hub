@@ -27,7 +27,8 @@ The manifest runs in an empty sandbox, so keep it to plain values.
 - Mods load in dependency order. A mod whose requirement is missing shows **Missing** on the Mods page and loads later if the requirement turns up.
 - Items that finish downloading after launch are picked up: the Hub rescans every 15 seconds for two minutes.
 - A mod that asks for a newer Hub than installed shows **Outdated** and does not run.
-- A script error stops only your mod. It is logged in ue4ss\UE4SS.log as *[MiseryModHub] failed <id>: <error>*, shown as **Error**, and the message appears under the mod on the Mods page.
+- A script error stops only your mod. It is logged as *[MiseryModHub] failed <id>: <error>*, shown as **Error**, and the message appears under the mod on the Mods page.
+- Everything your mod prints, and every error raised inside its hooks and loops, also shows under **Mod log** on the Mods page, newest first.
 - Players can switch your mod off on the Mods page; it then shows **Off** and does not run at the next launch.
 
 ## 3. Your environment
@@ -38,9 +39,9 @@ The manifest runs in an empty sandbox, so keep it to plain values.
 ## 4. The Hub API
 | Member | What it does |
 |---|---|
-| Hub.version, Hub.api | Hub version string and API level (1). |
+| Hub.version, Hub.api | Hub version string and API level (2). |
 | Hub.mod | A copy of your manifest. |
-| Hub.log(message) | Writes *[<your id>] message* to UE4SS.log. |
+| Hub.log(message) | Writes *[<your id>] message* to UE4SS.log and the Mod log. |
 | Hub.dataPath(name) | Full path for your own file: %LOCALAPPDATA%\MISERY\Saved\MiseryMods.<id>.<name>. Survives updates and reinstalls. |
 | Hub.settings(schema) | Adds your section to the Mods page and returns a settings handle. |
 | Hub.onUnload(fn) | Runs fn before a hot reload; remove widgets and components your mod created. |
@@ -86,7 +87,7 @@ The Hub's own mods never hand-build layouts: they copy the game's live widget tr
 - **Hub.ui.clone(source, outer, options)** copies a widget tree with styles and slots and returns the copy plus a name-to-widget map. Options: *skip* (function: leave a widget out), *hide* (function: copy it hidden), *leaf* (set of names whose children are not copied), *wrap* (name to function that wraps the copy).
 - **find(root, name)**, **treeRoot(userWidget)**, **children(panel)**, **copyStyle(target, source)**, **copySlot(slot, sourceWidget)**, **setText(textBlock, text)**, **fitText(outer, textBlock)** (shrinks long text to fit), **make(outer, "Border")**.
 - **structValue(object, property, kind)** reads a struct only if it is really there. Passing a missing struct into a game function crashes the game, so check first.
-**Hub.modal.open(spec)** shows the game's confirmation dialog, optionally with preset buttons and a slider:
+**Hub.modal.open(spec)** shows the game's confirmation dialog, optionally with preset buttons and a slider, or a text field:
 ```lua
 Hub.modal.open({
     title = "Take", text = "Ammo\nWardrobe", subtitle = "",
@@ -95,6 +96,12 @@ Hub.modal.open({
     format = function(value) return value .. " / 9" end,
     confirm = "Take", cancel = "Cancel",
     onConfirm = function(value) end, onCancel = function() end,
+})
+Hub.modal.open({
+    title = "Name", text = "Name this container.",
+    input = { value = "Ammo", hint = "Wardrobe" },        -- Hub 1.2.0: onConfirm gets the typed text
+    confirm = "Save", cancel = "Cancel",
+    onConfirm = function(text) end,
 })
 ```
 Hub.modal.isOpen() and Hub.modal.close() are there too; the Hub handles input while it is open.
@@ -108,8 +115,8 @@ Hub.modal.isOpen() and Hub.modal.close() are there too; the Hub handles input wh
 
 ## 8. Test locally
 1. Install the Hub once (Install.cmd in its Workshop folder).
-2. Put your folder in **MISERY\Binaries\Win64\ue4ss\Mods\MiseryModHub\mods\**.
-3. Start the game and check ue4ss\UE4SS.log for *[MiseryModHub] loaded <id>*.
+2. Put your folder in **MISERY\Binaries\Win64\ue4ss\Mods\MiseryModHub\mods\**. To start from HelloHub under your own id, run **examples\NewMod.cmd** from the Hub's source repo; it finds the game and creates the folder there.
+3. Start the game and check the Mod log on the Mods page, or ue4ss\UE4SS.log, for *[MiseryModHub] loaded <id>*.
 4. Bind Reload local mods under MISERY Mod Hub on the Mods page. Pressing it reruns every local mod after removing its hooks and loops; the log lists what each unload removed.
 A local copy wins over a Workshop copy with the same id, so you can test an update while subscribed. Changes to the Hub itself and to Workshop mods still need a restart.
 
@@ -117,4 +124,4 @@ A local copy wins over a Workshop copy with the same id, so you can test an upda
 - Upload the mod folder itself as the item content, with misery-mod.lua at its root.
 - On the item page, use Add/Remove Required Items to add **MISERY Mod Hub**, so Steam offers it to your subscribers.
 - Bump the version for each update and never change the id.
-The HelloHub example in the Hub's source repo ({repo}, folder examples/HelloHub) covers all of the above in about 50 lines.
+The HelloHub example in the Hub's source repo ({repo}, folder examples/HelloHub) covers all of the above in about 50 lines. Moving a Mods Framework mod over? See the {guide:porting}.

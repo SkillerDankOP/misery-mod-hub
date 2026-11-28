@@ -2,6 +2,7 @@ local MiseryUI = require("MiseryUI")
 local Settings = require("settings")
 local Loader = require("loader")
 local Keys = require("keys")
+local Logbook = require("logbook")
 local T = require("lang").hub
 
 local TAG = "[MiseryModHub] "
@@ -23,8 +24,16 @@ end
 
 local state = {
     menu = nil, button = nil, buttonAddress = nil, page = nil, rowsBox = nil, canvas = nil,
-    open = false, rows = {}, rowButtons = {}, hidden = {}, hookRegistered = false, scanTick = 0, frame = 0,
+    open = false, rows = {}, rowButtons = {}, hidden = {}, hookRegistered = false, scanTick = 0, frame = 0, view = "mods",
 }
+
+local LOG_LINES = 120
+local SEVERITY_COLORS = {
+    error = { R = 0.86, G = 0.42, B = 0.36, A = 1 },
+    warning = { R = 0.86, G = 0.72, B = 0.42, A = 1 },
+    info = { R = 0.74, G = 0.73, B = 0.7, A = 1 },
+}
+local PROBLEM_COLOR = { R = 0.78, G = 0.55, B = 0.4, A = 1 }
 
 local function displayValue(entry, value)
     if entry.type == "toggle" then return value and T("On") or T("Off") end
@@ -145,8 +154,25 @@ local function problemText(record)
     local text = tostring(record.problem or "")
     text = text:gsub("[%w:]?[^%s\"']*[\\/]([^\\/%s]+%.lua:%d+:)", "%1")
     if #text > DETAIL_LIMIT then text = text:sub(1, DETAIL_LIMIT - 3) .. "..." end
-    if record.status == "error" then text = text .. "  " .. T("(details in ue4ss\\UE4SS.log)") end
+    if record.status == "error" then text = text .. "  " .. T("(details in the mod log)") end
     return text
+end
+
+local function showView(view)
+    return function()
+        state.view = view
+        state.refill = true
+    end
+end
+
+local function logAccessor()
+    local label = T("Mod log")
+    if Logbook.errors > 0 then label = label .. "  " .. T("(%d errors)", Logbook.errors) end
+    return { label = label, get = function() return nil end, display = function() return T("Show") end, press = showView("log") }
+end
+
+local function buttonAccessor(label, text, press)
+    return { label = label, get = function() return nil end, display = function() return text end, press = press }
 end
 
 local function modAccessor(record)
@@ -304,22 +330,96 @@ local function addHeaderRow(template, title)
     pcall(function() slot:SetPadding({ Left = rowPadding and rowPadding.Left or 0, Top = top * 2, Right = 0, Bottom = top }) end)
 end
 
-local function addDetailRow(template, text)
+local function listWidth(template)
+    if template.listWidth == nil then
+        template.listWidth = false
+        pcall(function() template.list:ForceLayoutPrepass() end)
+        local size = try(function() return template.list:GetDesiredSize() end)
+        if size and size.X and size.X > 0 then template.listWidth = size.X end
+    end
+    return template.listWidth
+end
+
+local function smallLine(template, text, color)
     local line = MiseryUI.clone(template.label, state.menu)
-    if not valid(line) then return end
+    if not valid(line) then return nil end
     MiseryUI.setText(line, text)
     pcall(function()
         local font = line.Font
         font.Size = math.max(8, math.floor(font.Size * 0.8 + 0.5))
         line:SetFont(font)
     end)
-    pcall(function() line:SetAutoWrapText(true) end)
-    pcall(function() line:SetColorAndOpacity({ SpecifiedColor = { R = 0.78, G = 0.55, B = 0.4, A = 1 }, ColorUseRule = 0 }) end)
-    local slot = state.rowsBox:AddChild(line)
-    MiseryUI.copySlot(slot, template.label)
+    pcall(function() line:SetColorAndOpacity({ SpecifiedColor = color or PROBLEM_COLOR, ColorUseRule = 0 }) end)
+    return line
+end
+
+local function textWidth(line)
+    pcall(function() line:ForceLayoutPrepass() end)
+    local size = try(function() return line:GetDesiredSize() end)
+    return size and size.X or 0
+end
+
+local function splitText(text, limit)
+    local lines, current = {}, ""
+    for word in text:gmatch("%S+") do
+        while utf8.len(word) and utf8.len(word) > limit do
+            local cut = utf8.offset(word, limit + 1)
+            if current ~= "" then lines[#lines + 1] = current; current = "" end
+            lines[#lines + 1] = word:sub(1, cut - 1)
+            word = word:sub(cut)
+        end
+        local joined = current == "" and word or (current .. " " .. word)
+        if (utf8.len(joined) or #joined) > limit and current ~= "" then
+            lines[#lines + 1] = current
+            current = word
+        else
+            current = joined
+        end
+    end
+    if current ~= "" then lines[#lines + 1] = current end
+    return lines
+end
+
+local function addDetailRow(template, text, color, indent, gapScale)
     local rowPadding = try(function() return template.label.Slot.Padding end)
     local gap = template.spacer and (try(function() return template.spacer.Size.Y end) or 0) or 0
-    pcall(function() slot:SetPadding({ Left = (rowPadding and rowPadding.Left or 0) * 2, Top = 0, Right = 0, Bottom = gap }) end)
+    local left = (rowPadding and rowPadding.Left or 0) * (indent or 2)
+    local function place(line, last)
+        local slot = state.rowsBox:AddChild(line)
+        MiseryUI.copySlot(slot, template.label)
+        local bottom = last and gap * (gapScale or 1) or 0
+        pcall(function() slot:SetPadding({ Left = left, Top = 0, Right = left, Bottom = bottom }) end)
+        return slot
+    end
+    local first = smallLine(template, text, color)
+    if not first then return end
+    local firstSlot = place(first, true)
+    local room = (listWidth(template) or 0) - left * 2
+    local measured = textWidth(first)
+    if room <= 0 or measured <= room then return end
+    local length = utf8.len(text) or #text
+    local pieces = splitText(text, math.max(8, math.floor(length * room / measured)))
+    MiseryUI.setText(first, pieces[1])
+    if #pieces > 1 then pcall(function() firstSlot:SetPadding({ Left = left, Top = 0, Right = left, Bottom = 0 }) end) end
+    for index = 2, #pieces do
+        local line = smallLine(template, pieces[index], color)
+        if valid(line) then place(line, index == #pieces) end
+    end
+end
+
+local function fillLog(template)
+    MiseryUI.clear(state.rowsBox)
+    state.rows, state.rowButtons = {}, {}
+    addHeaderRow(template, T("Mod log"))
+    pcall(addSettingRow, template, buttonAccessor(T("Installed mods"), T("Back"), showView("mods")))
+    pcall(addSettingRow, template, buttonAccessor(T("Newest first, last %d lines", LOG_LINES), T("Refresh"), showView("log")))
+    local entries = Logbook.recent(LOG_LINES)
+    if #entries == 0 then addHeaderRow(template, T("None found")) end
+    for _, entry in ipairs(entries) do
+        local text = entry.text:gsub("%a:[\\/][^%s\"']*[\\/]", "...\\")
+        local line = entry.time .. "  " .. entry.source .. ":  " .. text
+        pcall(addDetailRow, template, line, SEVERITY_COLORS[entry.severity], 1, 0.4)
+    end
 end
 
 local function fillRows(template)
@@ -340,6 +440,7 @@ local function fillRows(template)
             pcall(addDetailRow, template, problemText(record))
         end
     end
+    pcall(addSettingRow, template, logAccessor())
     for _, record in ipairs(Settings.registered()) do
         addHeaderRow(template, record.title or record.id)
         for _, entry in ipairs(record.schema) do
@@ -446,6 +547,7 @@ local function openPage()
             page:SetVisibility(COLLAPSED)
         end
     end
+    state.view = "mods"
     fillRows(state.template)
     state.page:SetVisibility(SELF_HIT_TEST_INVISIBLE)
     state.open = true
@@ -482,7 +584,9 @@ end
 local function pollRows()
     if state.refill then
         state.refill = false
-        fillRows(state.template)
+        if state.view == "log" then fillLog(state.template) else fillRows(state.template) end
+        local scroll = try(function() return state.rowsBox:GetParent() end)
+        if valid(scroll) and MiseryUI.className(scroll) == "ScrollBox" then pcall(function() scroll:ScrollToStart() end) end
         return
     end
     for _, row in ipairs(state.rows) do

@@ -84,6 +84,27 @@ local function releaseHeight(box)
     pcall(function() box:SetMinDesiredHeight(height) end)
 end
 
+local function addInput(hud, list, margin, ui, textTemplate)
+    local box = MiseryUI.make(hud, "EditableTextBox")
+    if not valid(box) then return end
+    local source = field(field(hud, "BP_CodeLockPanel"), "TextBox")
+    if source then MiseryUI.copyStyle(box, source) end
+    local font = MiseryUI.structValue(textTemplate, "Font", "font")
+    if font then
+        pcall(function()
+            local style = box.WidgetStyle
+            pcall(function() style.TextStyle.Font = font end)
+            pcall(function() style.Font = font end)
+            box.WidgetStyle = style
+        end)
+    end
+    pcall(function() box:SetJustification(1) end)
+    local slot = list:AddChildToVerticalBox(box)
+    pcall(function() slot:SetPadding(margin) end)
+    pcall(function() box:SetVisibility(COLLAPSED) end)
+    ui.input = box
+end
+
 local function build(hud)
     local dialog = templateFor(hud)
     local canvas = valid(dialog) and try(function() return dialog:GetParent() end)
@@ -115,6 +136,7 @@ local function build(hud)
                 slot = list:AddChildToVerticalBox(ui.sliderRow)
                 pcall(function() slot:SetPadding(margin) end)
                 ui.slider = track
+                addInput(hud, list, margin, ui, map.WarningDescriptionText)
             end
         end
     end
@@ -122,6 +144,7 @@ local function build(hud)
         margin = sideMargin(map)
         ui.presetRow = MiseryUI.make(hud, "HorizontalBox")
         list:AddChildToVerticalBox(ui.presetRow)
+        addInput(hud, list, margin, ui, map.WarningDescriptionText)
     end
     ui.optionSource = optionSource
     releaseHeight(map.SizeBox_118)
@@ -212,7 +235,16 @@ function Modal.open(hud, spec)
         pcall(function() ui.slider:SetLocked(range.max <= range.min) end)
     end
     if range then setValue(range.value or range.max) end
+    local input = spec.input
+    if valid(ui.input) then
+        pcall(function() ui.input:SetVisibility(input and VISIBLE or COLLAPSED) end)
+        if input then
+            pcall(function() ui.input:SetText(FText(input.value or "")) end)
+            pcall(function() ui.input:SetHintText(FText(input.hint or "")) end)
+        end
+    end
     pcall(function() ui.root:SetVisibility(VISIBLE) end)
+    if input and valid(ui.input) then pcall(function() ui.input:SetKeyboardFocus() end) end
     return true
 end
 
@@ -244,6 +276,7 @@ function Modal.poll()
     end
     if pressed("confirm", ui.map.YesButton) then
         local value = state.value
+        if spec.input then value = valid(ui.input) and try(function() return ui.input:GetText():ToString() end) or "" end
         Modal.close()
         if spec.onConfirm then spec.onConfirm(value) end
     elseif pressed("cancel", ui.map.NoButton) then

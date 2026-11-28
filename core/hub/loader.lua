@@ -1,4 +1,5 @@
 local Settings = require("settings")
+local Logbook = require("logbook")
 local T = require("lang").hub
 
 local Loader = { libraries = {}, manifest = "misery-mod.lua", hubId = "MiseryModHub", updates = {} }
@@ -167,9 +168,10 @@ local function track(record, env)
                 for index = 1, arguments.n do
                     local callback = arguments[index]
                     if type(callback) == "function" then
+                        local guarded = Logbook.guard(record.id, callback)
                         arguments[index] = function(...)
                             if not life.alive then return true end
-                            return callback(...)
+                            return guarded(...)
                         end
                     end
                 end
