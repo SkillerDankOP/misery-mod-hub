@@ -126,6 +126,7 @@ Hub.modal.isOpen() and Hub.modal.close() are there too; the Hub handles input wh
 2. Put your folder in **MISERY\Binaries\Win64\ue4ss\Mods\MiseryModHub\mods\**. To start from HelloHub under your own id, run **examples\NewMod.cmd** from the Hub's source repo; it finds the game and creates the folder there.
 3. Start the game and check the Mod log on the Mods page, or ue4ss\UE4SS.log, for *[MiseryModHub] loaded <id>*.
 4. Bind Reload local mods under MISERY Mod Hub on the Mods page. Pressing it reruns every local mod after removing its hooks and loops; the log lists what each unload removed.
+Autocomplete: open the mod folder in VS Code with the Lua extension (LuaLS). HelloHub ships types/hub.lua and .luarc.json, which describe the whole Hub API, the shared Map and Storage data and the UE4SS globals.
 A local copy wins over a Workshop copy with the same id, so you can test an update while subscribed. Changes to the Hub itself and to Workshop mods still need a restart.
 
 ## 9. Publish

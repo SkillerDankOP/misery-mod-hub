@@ -1,0 +1,13 @@
+{
+  "runtime.version": "Lua 5.4",
+  "workspace.library": ["types"],
+  "workspace.checkThirdParty": false,
+  "diagnostics.globals": [
+    "FindAllOf", "FindFirstOf", "StaticFindObject", "StaticConstructObject", "LoadAsset", "ForEachUObject",
+    "RegisterHook", "UnregisterHook", "NotifyOnNewObject", "RegisterKeyBind", "Key", "ModifierKey",
+    "LoopInGameThreadWithDelay", "LoopInGameThreadAfterFrames", "ExecuteInGameThread", "ExecuteWithDelay",
+    "ExecuteInGameThreadWithDelay", "ExecuteInGameThreadAfterFrames", "CancelDelayedAction",
+    "IterateGameDirectories", "FName", "FText", "RegisterConsoleCommandHandler", "RegisterBeginPlayPostHook",
+    "RegisterLoadMapPostHook"
+  ]
+}
