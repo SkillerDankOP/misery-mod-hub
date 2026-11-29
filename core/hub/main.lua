@@ -2,7 +2,7 @@ local context = ...
 
 pcall(os.setlocale, ".UTF8", "ctype")
 
-local HUB_API = 5
+local HUB_API = 6
 local RESCAN_SECONDS, RESCAN_LIMIT, UPDATE_CHECK_SECONDS = 15, 8, 120
 
 local function log(message) print("[MiseryModHub] " .. message .. "\n") end
@@ -31,6 +31,8 @@ local MiseryModal = coreRequire("MiseryModal")
 local Loader = coreRequire("loader")
 local Keys = coreRequire("keys")
 local Lang = coreRequire("lang")
+local Layout = coreRequire("layout")
+local Actions = coreRequire("actions")
 local T = Lang.hub
 Lang.resolve(Loader.hubId)
 local HUB_VERSION = assert(Loader.readManifest(context.core), "hub manifest unreadable").version
@@ -60,6 +62,43 @@ local function makeApi(record)
         local other = Loader.get(id)
         return other ~= nil and other.status == "loaded"
     end
+    local owned = { claims = {}, reserves = {}, panels = {}, actions = {}, cleanup = false }
+    local function track(kind, value)
+        owned[kind][#owned[kind] + 1] = value
+        if owned.cleanup or not api.onUnload then return end
+        owned.cleanup = true
+        api.onUnload(function()
+            for _, id in ipairs(owned.claims) do Layout.release(id) end
+            for _, id in ipairs(owned.reserves) do Layout.unreserve(id) end
+            for _, handle in ipairs(owned.panels) do handle.remove() end
+            for _, handle in ipairs(owned.actions) do handle.remove() end
+        end)
+    end
+    api.layout = {
+        screen = Layout.screen, refresh = Layout.refresh, debug = Layout.debug,
+        claim = function(id) id = record.id .. ":" .. tostring(id); track("claims", id); Layout.claim(id) end,
+        release = function(id) Layout.release(record.id .. ":" .. tostring(id)) end,
+        reserve = function(id, edge, share) id = record.id .. ":" .. tostring(id); track("reserves", id); return Layout.reserve(id, edge, share) end,
+        unreserve = function(id) Layout.unreserve(record.id .. ":" .. tostring(id)) end,
+        panel = function(spec)
+            local copy = {}
+            for key, value in pairs(spec) do copy[key] = value end
+            copy.id = record.id .. ":" .. tostring(spec.id)
+            copy.title = spec.title or record.name
+            local handle = Layout.panel(copy)
+            track("panels", handle)
+            return handle
+        end,
+    }
+    api.actions = {
+        debug = Actions.debug,
+        item = function(spec)
+            local handle = Actions.item(record.id, spec)
+            track("actions", handle)
+            return handle
+        end,
+    }
+    function api.notify(text, color) return Layout.notify(text, color) end
     function api.share(value) record.shared = value end
     function api.shared(id)
         local other = Loader.get(id)
@@ -176,6 +215,7 @@ LoopInGameThreadWithDelay(RESCAN_SECONDS * 1000, function()
     Loader.loadPending(makeApi)
 end)
 LoopInGameThreadWithDelay(1000, function() pcall(Settings.poll) end)
+LoopInGameThreadWithDelay(200, function() pcall(Layout.refresh) end)
 local function json(value, depth)
     local kind = type(value)
     if kind == "number" then return value ~= value and "null" or string.format("%.6g", value) end

@@ -41,7 +41,7 @@ The loader, mod manager and settings menu for MISERY mods. Install it once; ever
 A Hub mod is a folder with a **misery-mod.lua** manifest and Lua scripts. Each mod gets a **Hub** table: settings on the Mods page (including rebindable keys and buttons), translations, data files, logging, dependencies, a hot reload key for local testing, and the UI kit these mods use to copy the game's own widgets and show game-style dialogs. Start with the [modding guide](docs/modding.md) and the HelloHub example in the source repo; NewMod.cmd next to it copies the example under your own id. Coming from the Mods Framework? The [porting guide](docs/porting.md) walks through the move.
 
 ## Trouble?
-Last checked in game on 2026-11-28 with game build 26823796 and Hub 1.4.0. The [troubleshooting guide](docs/troubleshooting.md) covers a missing Mods button, antivirus, game updates and resets.
+Last checked in game on 2026-11-29 with game build 26823796 and Hub 1.7.0. The [troubleshooting guide](docs/troubleshooting.md) covers a missing Mods button, antivirus, game updates and resets.
 
 ## Source and issues
 [github.com/SkillerDankOP/misery-mod-hub](https://github.com/SkillerDankOP/misery-mod-hub)

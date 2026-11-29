@@ -186,6 +186,76 @@ function MiseryStorageShared.item(id) end
 ---@return MiseryStoragePlace[]
 function MiseryStorageShared.places() end
 
+---@class HubPanelSpec
+---@field id string
+---@field title string? Shown in the note when the toggle key switches modes.
+---@field edge "right"|"left"|"bottomleft"|"bottomright"?
+---@field order number? Lower stacks first along the edge.
+---@field settings HubSettings? Handle that holds the mode choice.
+---@field modeKey string? Choice setting with values hud, inventory, always, off.
+---@field toggleKey string? Keybind setting that cycles the mode.
+---@field cycle string[]? Mode order for the toggle key.
+---@field labels table<string, string>? Mode names for the note.
+---@field avoidContainers boolean? Hide while a container is open in the inventory.
+
+---@class HubPanel
+local HubPanel = {}
+---@return boolean attached
+function HubPanel.attach(hud, widget) end
+---@param hasContent boolean
+---@return boolean visible
+function HubPanel.show(hasContent) end
+---@return boolean
+function HubPanel.visible() end
+---@return boolean Whether the current screen and mode would show the panel.
+function HubPanel.allowed() end
+function HubPanel.detach() end
+function HubPanel.remove() end
+
+---@class HubScreen
+---@field ready boolean
+---@field inventory boolean
+---@field container boolean
+---@field paused boolean
+---@field fullscreen boolean
+---@field view { width: number, height: number }?
+
+---@class HubLayout
+local HubLayout = {}
+---@param spec HubPanelSpec
+---@return HubPanel
+function HubLayout.panel(spec) end
+---@return HubScreen
+function HubLayout.screen() end
+---@param id string
+function HubLayout.claim(id) end
+---@param id string
+function HubLayout.release(id) end
+---@param id string
+---@param edge "right"|"left"|"bottomleft"|"bottomright"
+---@param share number Fraction of the viewport height kept free from that edge.
+function HubLayout.reserve(id, edge, share) end
+---@param id string
+function HubLayout.unreserve(id) end
+
+---@class HubItemActionSpec
+---@field id string
+---@field label string Upper case like the game's own entries.
+---@field when (fun(itemId: string, inventory: userdata, slotIndex: integer): boolean)? Show the entry for this item; runs each time the menu opens.
+---@field run fun(itemId: string, inventory: userdata, slotIndex: integer) Called after the menu closed; slotIndex is the item's top-left cell.
+
+---@class HubItemAction
+local HubItemAction = {}
+---@return boolean pressed False when the menu is closed or the entry is not shown.
+function HubItemAction.press() end
+function HubItemAction.remove() end
+
+---@class HubActions
+local HubActions = {}
+---@param spec HubItemActionSpec
+---@return HubItemAction
+function HubActions.item(spec) end
+
 ---@class MiseryChronicleShared
 local MiseryChronicleShared = {}
 ---@param text string Up to 200 characters.
@@ -194,12 +264,19 @@ function MiseryChronicleShared.note(text) end
 
 ---@class HubApi
 ---@field version string Hub version.
----@field api integer API level, 5 since Hub 1.6.0.
+---@field api integer API level, 6 since Hub 1.7.0.
 ---@field mod HubManifest Copy of this mod's manifest.
 ---@field language "en"|"ru"
 ---@field ui HubUI
 ---@field modal HubModal
+---@field layout HubLayout
+---@field actions HubActions Entries in the inventory item right-click menu; API level 6.
 Hub = {}
+
+---@param text string
+---@param color { R: number, G: number, B: number, A: number? }?
+---@return boolean shown
+function Hub.notify(text, color) end
 
 ---@param message any
 function Hub.log(message) end

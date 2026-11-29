@@ -41,7 +41,7 @@ The manifest runs in an empty sandbox, so keep it to plain values.
 ## 4. The Hub API
 | Member | What it does |
 |---|---|
-| Hub.version, Hub.api | Hub version string and API level (4). |
+| Hub.version, Hub.api | Hub version string and API level (6). |
 | Hub.mod | A copy of your manifest. |
 | Hub.log(message) | Writes *[<your id>] message* to UE4SS.log and the Mod log. |
 | Hub.dataPath(name) | Full path for your own file: %LOCALAPPDATA%\MISERY\Saved\MiseryMods.<id>.<name>. Survives updates and reinstalls. |
@@ -52,6 +52,9 @@ The manifest runs in an empty sandbox, so keep it to plain values.
 | Hub.share(value), Hub.shared(id) | Offer a table to other mods, or get the one a loaded mod offered (nil otherwise). API level 3. |
 | Hub.ui | The widget-cloning kit (same as require("MiseryUI")). |
 | Hub.modal | The game-style dialog (same as require("MiseryModal")). |
+| Hub.layout | Places on-screen panels so mods do not overlap; see section 6. API level 6. |
+| Hub.notify(text, color) | Shows a game-style note at the top of the screen. API level 6. |
+| Hub.actions | Adds your own entries to the right-click menu of inventory items; see section 6. API level 6. |
 
 **Data other mods share** (check for nil: the mod may not be installed):
 - **Hub.shared("MiseryMap")**: *addMarker(key, {X, Y, Z}, label, {R, G, B})* puts a marker on the compass and mini-map, *removeMarker(key)* takes it away. Markers last until removed or until Map and Compass reloads; up to 64.
@@ -119,6 +122,34 @@ Hub.modal.open({
 ```
 *choices = { { label = "Expedition", value = "exp" }, ... }* with *value* shows a list to pick from instead (without range); onConfirm gets the picked value and *format* fills the subtitle for it. API level 5.
 Hub.modal.isOpen(), Hub.modal.close(), Hub.modal.choose(value) and Hub.modal.confirm() are there too; the Hub handles input while it is open.
+
+**Hub.layout** (API level 6) keeps panels from different mods apart. Build your widget as usual, then let the Hub place and show it:
+```lua
+local panel = Hub.layout.panel({
+    id = "board", title = "Base board", edge = "right", order = 20,   -- right, left, bottomleft, bottomright
+    settings = settings, modeKey = "board", toggleKey = "boardKey",    -- a choice setting with hud, inventory, always, off
+    cycle = { "hud", "always", "inventory", "off" }, labels = { hud = "On screen" },
+    avoidContainers = true,                                            -- step aside while a container is open
+})
+panel.attach(hud, myBorder)      -- the Hub adds it to the HUD and positions it
+panel.show(hasContent)           -- your content flag; the Hub decides visibility from screen and mode
+Hub.layout.claim("bigmap")       -- a full-screen view: every panel hides until release("bigmap")
+Hub.layout.reserve("minimap", "right", 0.28)   -- keep the top 28% of the right edge free
+local screen = Hub.layout.screen()             -- inventory, container, paused, fullscreen, view size
+```
+Panels on one edge stack by order below reserved space; the toggle key cycles the mode, saves it and shows a note. Panels, claims and reserves are removed when your mod unloads.
+
+**Hub.actions** (API level 6) adds entries to the menu the game opens when you right-click an item in an inventory:
+```lua
+local action = Hub.actions.item({
+    id = "store", label = "STORE",                                  -- upper case like the game's labels
+    when = function(itemId, inventory, slotIndex) return true end,  -- show the entry for this item?
+    run = function(itemId, inventory, slotIndex) end,               -- clicked; the menu is already closed
+})
+action.press()     -- runs the entry on the open menu as if clicked; false when it is not shown
+action.remove()
+```
+*inventory* is the item's inventory component and *slotIndex* its top-left cell. The entry copies the game's own buttons, sits below the game's actions and appears only while *when* returns true; keep *when* quick, it runs each time the menu opens. Move items in *run* only through the game's RPCs. Entries are removed when your mod unloads.
 
 ## 7. Rules that keep the game stable
 - Never use LoopAsync or run Lua off the game thread; UE4SS 4.0.0 does not lock async Lua, and the game crashes. Use LoopInGameThreadWithDelay, LoopInGameThreadAfterFrames and hooks.
