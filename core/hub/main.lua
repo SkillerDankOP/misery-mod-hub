@@ -2,7 +2,7 @@ local context = ...
 
 pcall(os.setlocale, ".UTF8", "ctype")
 
-local HUB_API = 6
+local HUB_API = 7
 local RESCAN_SECONDS, RESCAN_LIMIT, UPDATE_CHECK_SECONDS = 15, 8, 120
 
 local function log(message) print("[MiseryModHub] " .. message .. "\n") end
@@ -33,6 +33,7 @@ local Keys = coreRequire("keys")
 local Lang = coreRequire("lang")
 local Layout = coreRequire("layout")
 local Actions = coreRequire("actions")
+local Events = coreRequire("events")
 local T = Lang.hub
 Lang.resolve(Loader.hubId)
 local HUB_VERSION = assert(Loader.readManifest(context.core), "hub manifest unreadable").version
@@ -62,7 +63,7 @@ local function makeApi(record)
         local other = Loader.get(id)
         return other ~= nil and other.status == "loaded"
     end
-    local owned = { claims = {}, reserves = {}, panels = {}, actions = {}, cleanup = false }
+    local owned = { claims = {}, reserves = {}, panels = {}, actions = {}, events = {}, cleanup = false }
     local function track(kind, value)
         owned[kind][#owned[kind] + 1] = value
         if owned.cleanup or not api.onUnload then return end
@@ -72,6 +73,7 @@ local function makeApi(record)
             for _, id in ipairs(owned.reserves) do Layout.unreserve(id) end
             for _, handle in ipairs(owned.panels) do handle.remove() end
             for _, handle in ipairs(owned.actions) do handle.remove() end
+            for _, handle in ipairs(owned.events) do handle.off() end
         end)
     end
     api.layout = {
@@ -95,6 +97,14 @@ local function makeApi(record)
         item = function(spec)
             local handle = Actions.item(record.id, spec)
             track("actions", handle)
+            return handle
+        end,
+    }
+    api.events = {
+        debug = Events.debug,
+        on = function(name, fn)
+            local handle = Events.on(record.id, name, fn)
+            track("events", handle)
             return handle
         end,
     }
@@ -150,43 +160,21 @@ hubSettings.onPress("openLog", function()
     if root then os.execute('start "" "' .. root .. '\\UE4SS.log"') end
 end)
 
-local DIAGNOSTICS_FILE, DIAGNOSTICS_LOG_LINES = "hub.diagnostics.txt", 80
-
-local function diagnostics()
-    local lines = {
-        "MISERY Mod Hub diagnostics, " .. os.date("%Y-%m-%d %H:%M"),
-        "Hub " .. HUB_VERSION .. ", API " .. HUB_API .. ", language " .. tostring(Lang.code),
-        "Hub install: " .. context.home,
-        "Hub core: " .. context.core,
-        "UE4SS: " .. tostring(ue4ssFolder()) .. (Loader.externalUe4ss() and " (override.txt, e.g. MISERY UE4SS)" or ""),
-        "Mods Framework installed: " .. (Loader.frameworkActive() and "yes" or "no"),
-        "",
-        "Mods (name | id | version | source | status | enabled | problem):",
-    }
-    for _, record in ipairs(Loader.list()) do
-        lines[#lines + 1] = string.format("  %s | %s | %s | %s | %s | %s | %s", record.name, record.id, record.version, record.source,
-            record.status, record.enabled and "on" or "off", tostring(record.problem or record.overlap or ""))
-    end
-    lines[#lines + 1] = ""
-    lines[#lines + 1] = "Game functions hooked by more than one mod:"
-    for _, line in ipairs(Loader.sharedHooks()) do lines[#lines + 1] = "  " .. line end
-    lines[#lines + 1] = ""
-    lines[#lines + 1] = "Mod log, newest first:"
-    for _, entry in ipairs(Logbook.recent(DIAGNOSTICS_LOG_LINES)) do
-        lines[#lines + 1] = string.format("  %s %s [%s] %s", entry.time, entry.severity, entry.source, entry.text)
-    end
-    local text = table.concat(lines, "\n") .. "\n"
-    local profile = os.getenv("USERPROFILE")
-    if profile and profile ~= "" then
-        text = text:gsub(profile:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0"), "%%USERPROFILE%%")
-    end
-    local path = Settings.dataPath(DIAGNOSTICS_FILE)
-    if Settings.writeFile(path, text) then
+local Report = coreRequire("report")
+Report.setup({
+    settings = Settings, loader = Loader, logbook = Logbook, context = context, version = HUB_VERSION,
+    api = HUB_API, language = Lang.code, ue4ssFolder = ue4ssFolder,
+})
+hubSettings.onPress("diagnostics", function()
+    local text, problem = Report.build()
+    local path = text and Report.save(text)
+    if path then
         log("diagnostics saved to " .. path)
-        os.execute('start "" notepad "' .. path .. '"')
+        Report.open(path)
+    else
+        log("diagnostics failed: " .. tostring(problem))
     end
-end
-hubSettings.onPress("diagnostics", diagnostics)
+end)
 if #localFolders > 0 then
     local function reload()
         local loaded, total = Loader.reload(context.home, makeApi)
@@ -201,7 +189,7 @@ addWorkshop(context.workshop)
 addWorkshop(devWorkshopFolders())
 Loader.loadPending(makeApi)
 
-coreEnv.Hub = { version = HUB_VERSION, settings = Settings, loader = Loader, ui = MiseryUI }
+coreEnv.Hub = { version = HUB_VERSION, settings = Settings, loader = Loader, ui = MiseryUI, report = Report }
 coreRequire("menu")
 Keys.start(Settings.dispatchKey)
 

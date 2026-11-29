@@ -574,7 +574,7 @@ function Loader.list()
     for _, record in ipairs(records) do
         local manifest = record.manifest or {}
         copy[#copy + 1] = {
-            id = record.id, name = record.name, version = record.version, source = record.source,
+            id = record.id, name = record.name, version = record.version, source = record.source, folder = record.folder,
             status = record.status, problem = record.problem, enabled = Loader.isEnabled(record.id), update = record.update,
             overlap = record.overlap,
             description = type(manifest.description) == "string" and manifest.description ~= "" and manifest.description or nil,

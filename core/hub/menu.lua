@@ -29,6 +29,15 @@ local state = {
     search = nil, searchPinned = false, queryText = "", queryKey = "", typing = false, build = nil, shownView = nil,
 }
 
+local Layout, Modal, Changelog = require("layout"), require("MiseryModal"), require("changelog")
+local HUB_FOLDER = (debug.getinfo(1, "S").source or ""):match("^@(.+)\\hub\\[^\\]+$")
+local WHATS_NEW_VERSIONS, FRESH_SECONDS, NOTE_INDENT, NOTE_GAP = 3, 2, 3, 0.35
+Keys.setBypass(function()
+    if state.open or Modal.isOpen() then return true end
+    local screen = Layout.screen()
+    return not screen.ready or screen.inventory or screen.paused or screen.fullscreen
+end)
+
 local SEVERITY_COLORS = {
     error = { R = 0.86, G = 0.42, B = 0.36, A = 1 },
     warning = { R = 0.86, G = 0.72, B = 0.42, A = 1 },
@@ -230,7 +239,84 @@ local function backFromLog()
 end
 
 local function hubEntry()
-    return { id = Loader.hubId, name = HUB_NAME, version = Loader.hubVersion or "", status = "loaded", update = Loader.hubUpdate, hub = true }
+    return { id = Loader.hubId, name = HUB_NAME, version = Loader.hubVersion or "", status = "loaded", update = Loader.hubUpdate, hub = true, folder = HUB_FOLDER }
+end
+
+local HEAVY_RATE, HEAVY_LONGEST, OWNERS_SECONDS = 50, 100, 2
+local STATUS_TONES = {
+    New = { R = 0.92, G = 0.78, B = 0.45, A = 1 }, Check = { R = 0.92, G = 0.65, B = 0.35, A = 1 },
+    Update = { R = 0.92, G = 0.78, B = 0.45, A = 1 }, ["Restart pending"] = { R = 0.92, G = 0.78, B = 0.45, A = 1 },
+    Error = { R = 0.9, G = 0.42, B = 0.36, A = 1 }, Off = { R = 0.6, G = 0.58, B = 0.55, A = 1 },
+    Elsewhere = { R = 0.6, G = 0.58, B = 0.55, A = 1 },
+}
+
+local function gameBindings()
+    if state.gameBindings then return state.gameBindings end
+    local list = {}
+    pcall(function()
+        StaticFindObject("/Script/Engine.Default__InputSettings").ActionMappings:ForEach(function(_, element)
+            local mapping = element:get()
+            local name = Keys.fromEngine(mapping.Key.KeyName:ToString())
+            if name then
+                local prefix = (mapping.bCtrl and "Ctrl+") or (mapping.bShift and "Shift+") or (mapping.bAlt and "Alt+") or ""
+                list[#list + 1] = { combo = prefix .. name, text = T("Game: %s", mapping.ActionName:ToString()) }
+            end
+        end)
+    end)
+    state.gameBindings = list
+    return list
+end
+
+local function keyOwners()
+    if state.keyOwners and os.clock() - state.keyOwnersAt < OWNERS_SECONDS then return state.keyOwners end
+    local owners, all = {}, Settings.readAll()
+    local function add(combo, owner)
+        if not combo or combo == "" then return end
+        owners[combo] = owners[combo] or {}
+        table.insert(owners[combo], owner)
+    end
+    for _, record in ipairs(Settings.registered()) do
+        local name = record.title or record.id
+        for _, entry in ipairs(record.schema) do
+            if entry.type == "keybind" then
+                add(Settings.clamp(entry, all[record.id] and all[record.id][entry.key]), { id = record.id, key = entry.key, text = name .. ": " .. (entry.label or entry.key) })
+            end
+        end
+    end
+    for _, binding in ipairs(gameBindings()) do add(binding.combo, binding) end
+    state.keyOwners, state.keyOwnersAt = owners, os.clock()
+    return owners
+end
+
+local function keyConflicts(id, key)
+    local found = {}
+    for _, owners in pairs(keyOwners()) do
+        local mine = false
+        for _, owner in ipairs(owners) do
+            if owner.id == id and (key == nil or owner.key == key) then mine = true end
+        end
+        if mine then
+            for _, owner in ipairs(owners) do
+                if not (owner.id == id and (key == nil or owner.key == key)) then found[#found + 1] = owner.text end
+            end
+        end
+    end
+    return found
+end
+
+local function heavy(id)
+    local rate, longest = Logbook.cost(id)
+    return rate and (rate >= HEAVY_RATE or longest >= HEAVY_LONGEST), rate, longest
+end
+
+local function needsLook(record)
+    if record.hub or record.status ~= "loaded" then return false end
+    return heavy(record.id) or #keyConflicts(record.id) > 0
+end
+
+local function unseen(record)
+    if not record.id or not record.version or record.version == "" or record.status == "external" then return {} end
+    return Changelog.unseen(record.id, record.version, record.folder)
 end
 
 local function entries()
@@ -260,7 +346,7 @@ end
 
 local LIST_MATCH = {
     all = function() return true end,
-    problems = function(record) return record.problem ~= nil or record.overlap ~= nil or statusKey(record) == "Error" end,
+    problems = function(record) return record.problem ~= nil or record.overlap ~= nil or statusKey(record) == "Error" or needsLook(record) end,
     updates = function(record) return record.update ~= nil end,
     off = function(record) return not record.hub and not Loader.isEnabled(record.id) end,
 }
@@ -310,11 +396,15 @@ local function choiceAccessor(label, values, current, apply)
 end
 
 local function entryAccessor(record)
+    local fresh = (state.whatsNew and state.whatsNew[record.id]) == nil and #unseen(record) > 0
+    local key = statusKey(record)
+    if key == "On" and needsLook(record) then key = "Check" elseif key == "On" and fresh then key = "New" end
     return {
         label = record.name,
         version = record.version,
+        tone = STATUS_TONES[key],
         get = function() return nil end,
-        display = function() return T(statusKey(record)) end,
+        display = function() return T(key) end,
         press = function() openMod(record.id) end,
     }
 end
@@ -586,23 +676,24 @@ local function addDetailRow(template, text, color, indent, gapScale)
     local rowPadding = try(function() return template.label.Slot.Padding end)
     local gap = spacerGap(template)
     local left = (rowPadding and rowPadding.Left or 0) * (indent or 2)
+    local right = (rowPadding and rowPadding.Left or 0) * 2
     local function place(line, last)
         local slot = state.rowsBox:AddChild(line)
         MiseryUI.copySlot(slot, template.label)
         local bottom = last and gap * (gapScale or 1) or 0
-        pcall(function() slot:SetPadding({ Left = left, Top = 0, Right = left, Bottom = bottom }) end)
+        pcall(function() slot:SetPadding({ Left = left, Top = 0, Right = right, Bottom = bottom }) end)
         return slot
     end
     local first = smallLine(template, text, color)
     if not first then return end
     local firstSlot = place(first, true)
-    local room = (listWidth(template) or 0) - left * 2
+    local room = (listWidth(template) or 0) - left - right
     local measured = textWidth(first)
     if room <= 0 or measured <= room then return end
     local length = utf8.len(text) or #text
     local pieces = splitText(text, math.max(8, math.floor(length * room / measured)))
     MiseryUI.setText(first, pieces[1])
-    if #pieces > 1 then pcall(function() firstSlot:SetPadding({ Left = left, Top = 0, Right = left, Bottom = 0 }) end) end
+    if #pieces > 1 then pcall(function() firstSlot:SetPadding({ Left = left, Top = 0, Right = right, Bottom = 0 }) end) end
     for index = 2, #pieces do
         local line = smallLine(template, pieces[index], color)
         if valid(line) then place(line, index == #pieces) end
@@ -641,6 +732,9 @@ local function addSettingRow(template, accessor)
             entry.text, entry.back, entry.next, entry.button = text, nil, nil, button
             state.rowButtons[button:GetAddress()] = entry
         end
+    end
+    if accessor.tone and valid(entry.text) then
+        pcall(function() entry.text:SetColorAndOpacity({ SpecifiedColor = accessor.tone, ColorUseRule = 0 }) end)
     end
     state.rows[#state.rows + 1] = entry
 end
@@ -717,6 +811,78 @@ local function fillSearch(template, needle)
     if found == 0 then put(addHeaderRow, template, T("No matches")) end
 end
 
+local PROFILE_FILE, PROFILE_SLOTS = "hub.profiles.txt", { 1, 2, 3 }
+
+local function readProfiles()
+    local profiles = {}
+    local text = Settings.readFile(Settings.dataPath(PROFILE_FILE)) or ""
+    for slot, kind, list in text:gmatch("(%d+)%s+(%a+)=([^\r\n]*)") do
+        local profile = profiles[tonumber(slot)] or { on = {}, off = {} }
+        profiles[tonumber(slot)] = profile
+        for id in list:gmatch("[%w_]+") do
+            if kind == "on" then profile.on[#profile.on + 1] = id elseif kind == "off" then profile.off[#profile.off + 1] = id end
+        end
+    end
+    return profiles
+end
+
+local function writeProfiles(profiles)
+    local lines = {}
+    for _, slot in ipairs(PROFILE_SLOTS) do
+        local profile = profiles[slot]
+        if profile then
+            lines[#lines + 1] = slot .. " on=" .. table.concat(profile.on, ",")
+            lines[#lines + 1] = slot .. " off=" .. table.concat(profile.off, ",")
+        end
+    end
+    Settings.writeFile(Settings.dataPath(PROFILE_FILE), table.concat(lines, "\n") .. "\n")
+end
+
+local function addProfiles(template)
+    state.profileSlot = state.profileSlot or 1
+    put(addHeaderRow, template, T("Mod sets"), GROUP_COLOR)
+    put(addDetailRow, template, T("Saves which mods are on or off. Switching changes them after a restart; mods added later stay as they are."), SEVERITY_COLORS.info)
+    local profiles = readProfiles()
+    local picker = choiceAccessor(T("Set"), PROFILE_SLOTS, function() return state.profileSlot end, function(value)
+        state.profileSlot = value
+        navigate("list", "keep")
+    end)
+    picker.display = function(value)
+        local profile = profiles[value]
+        if not profile then return T("Set %d (empty)", value) end
+        return T("Set %d (%d on, %d off)", value, #profile.on, #profile.off)
+    end
+    put(addRow, template, picker)
+    local save = buttonAccessor(T("Save current mods to this set"), T("Save"), nil)
+    save.press = function(row)
+        local profile = { on = {}, off = {} }
+        for _, record in ipairs(Loader.list()) do
+            if record.status ~= "external" then
+                local list = Loader.isEnabled(record.id) and profile.on or profile.off
+                list[#list + 1] = record.id
+            end
+        end
+        local all = readProfiles()
+        all[state.profileSlot] = profile
+        writeProfiles(all)
+        MiseryUI.setText(row.text, T("Saved"))
+        navigate("list", "keep")
+    end
+    put(addRow, template, save)
+    if profiles[state.profileSlot] then
+        local use = buttonAccessor(T("Switch to this set"), T("Use"), nil)
+        use.press = function(row)
+            if not confirmed(row, true) then return end
+            local profile = readProfiles()[state.profileSlot]
+            if not profile then return end
+            for _, id in ipairs(profile.on) do if Loader.get(id) then Loader.setEnabled(id, true) end end
+            for _, id in ipairs(profile.off) do if Loader.get(id) then Loader.setEnabled(id, false) end end
+            navigate("list", "keep")
+        end
+        put(addRow, template, use)
+    end
+end
+
 local function fillList(template)
     if not state.searchPinned then put(addSearchRow, template) end
     if state.queryKey ~= "" then return fillSearch(template, state.queryKey) end
@@ -734,6 +900,84 @@ local function fillList(template)
     end
     if shown == 0 then put(addHeaderRow, template, T("None found")) end
     put(addRow, template, logAccessor(nil))
+    addProfiles(template)
+end
+
+local function addVersionNotes(template, entry, color)
+    put(addDetailRow, template, T("Version %s", entry.version), color, nil, NOTE_GAP)
+    for _, note in ipairs(entry.notes) do put(addDetailRow, template, "- " .. note, SEVERITY_COLORS.info, NOTE_INDENT, NOTE_GAP) end
+end
+
+local function openChanges()
+    navigate("changes", "start")
+end
+
+local function addChanges(template, record)
+    state.whatsNew = state.whatsNew or {}
+    if state.whatsNew[record.id] == nil then
+        state.whatsNew[record.id] = unseen(record)
+        Changelog.markSeen(record.id, record.version)
+    end
+    local fresh, all = state.whatsNew[record.id], Changelog.read(record.folder)
+    if #fresh == 0 and #all == 0 then return end
+    put(addHeaderRow, template, #fresh > 0 and T("What's new") or T("Latest changes"), GROUP_COLOR)
+    if require("lang").code == "ru" then put(addDetailRow, template, T("Change notes are in English."), SEVERITY_COLORS.info) end
+    local shown = 0
+    for _, entry in ipairs(#fresh > 0 and fresh or { all[1] }) do
+        if shown >= WHATS_NEW_VERSIONS then break end
+        shown = shown + 1
+        addVersionNotes(template, entry, #fresh > 0 and SEVERITY_COLORS.warning or nil)
+    end
+    if #all > shown then put(addRow, template, buttonAccessor(T("All changes"), T("Show"), openChanges)) end
+end
+
+local Report = require("report")
+
+local function reportRows(template, record)
+    local id = not record.hub and record.id or nil
+    state.reportLinks = state.reportLinks or {}
+    put(addHeaderRow, template, T("Report a problem"), GROUP_COLOR)
+    put(addDetailRow, template, T("Saves the mod list and the recent mod log, with your Windows user name removed. Paste the link or the file into a Workshop comment."), SEVERITY_COLORS.info)
+    put(addRow, template, buttonAccessor(T("Save report"), T("Save"), function()
+        local text, problem = Report.build(nil, id)
+        local path = text and Report.save(text)
+        if path then Report.open(path) else log("report failed: " .. tostring(problem)) end
+    end))
+    local upload = buttonAccessor(T("Upload report and copy link"), T("Upload"), nil)
+    upload.press = function(row)
+        if Report.busy() then return end
+        if not confirmed(row, true) then return end
+        local text = Report.build(nil, id)
+        local path = text and Report.save(text)
+        if not path then return end
+        MiseryUI.setText(row.text, T("Uploading..."))
+        local started = Report.upload(path, function(url, problem)
+            if url then
+                Report.copy(url)
+                state.reportLinks[record.id] = url
+                log("report uploaded: " .. url)
+            else
+                log("report upload failed: " .. tostring(problem))
+            end
+            if valid(row.text) then MiseryUI.setText(row.text, url and T("Link copied") or T("Upload failed")) end
+        end)
+        if not started then MiseryUI.setText(row.text, T("Upload failed")) end
+    end
+    put(addRow, template, upload)
+    local link = state.reportLinks[record.id]
+    if link then put(addDetailRow, template, T("Link: %s (copied)", link), SEVERITY_COLORS.warning) end
+    put(addDetailRow, template, T("Uploads go to dpaste.com and expire after 90 days."), SEVERITY_COLORS.info)
+end
+
+local function fillChanges(template)
+    local record = findEntry(state.modId)
+    put(addRow, template, buttonAccessor(record and record.name or T("Installed mods"), T("Back"), function()
+        navigate("mod", state.scrolls.mod or "start")
+    end))
+    if not record then return end
+    put(addHeaderRow, template, T("%s: changes", record.name))
+    if require("lang").code == "ru" then put(addDetailRow, template, T("Change notes are in English."), SEVERITY_COLORS.info) end
+    for _, entry in ipairs(Changelog.read(record.folder)) do addVersionNotes(template, entry) end
 end
 
 local function fillMod(template)
@@ -752,6 +996,11 @@ local function fillMod(template)
     if record.author then put(addDetailRow, template, T("Author: %s", record.author), info) end
     local source = sourceText(record)
     if source then put(addDetailRow, template, T("Source: %s", source), info) end
+    local slow, rate, longest = heavy(record.id)
+    if rate and not record.hub and record.status == "loaded" then
+        put(addDetailRow, template, T("Performance: %.1f ms per second, longest call %d ms", rate, math.floor(longest + 0.5)), slow and SEVERITY_COLORS.warning or info)
+        if slow then put(addDetailRow, template, T("This mod takes more time than most; if the game stutters, try switching it off."), SEVERITY_COLORS.warning) end
+    end
     if record.problem then put(addDetailRow, template, problemText(record)) end
     if record.overlap then put(addDetailRow, template, record.overlap, SEVERITY_COLORS.warning) end
     if record.update then
@@ -760,6 +1009,7 @@ local function fillMod(template)
         put(addDetailRow, template, notice)
     end
     if not record.hub then put(addRow, template, enabledAccessor(record), record.id) end
+    addChanges(template, record)
     if settings then
         local hasValues, group = false, nil
         for _, entry in ipairs(settings.schema) do
@@ -767,12 +1017,17 @@ local function fillMod(template)
             if name and name ~= group then put(addHeaderRow, template, name, GROUP_COLOR) end
             group = name
             put(addRow, template, settingAccessor(settings, entry), settings.id .. "." .. tostring(entry.key))
+            if entry.type == "keybind" then
+                local others = keyConflicts(settings.id, entry.key)
+                if #others > 0 then put(addDetailRow, template, T("Also used by %s", table.concat(others, ", ")), SEVERITY_COLORS.warning) end
+            end
             hasValues = hasValues or entry.type ~= "button"
         end
         if hasValues then put(addRow, template, resetAccessor(settings)) end
     end
     put(addRow, template, logAccessor(record.id))
     addLogLines(template, (Logbook.select(modMatch(record.id), 0, PREVIEW_LINES)))
+    reportRows(template, record)
 end
 
 local function pageButton(label, text, step)
@@ -806,7 +1061,7 @@ local function fillLog(template)
     addLogLines(template, lines)
 end
 
-local FILLS = { list = fillList, mod = fillMod, log = fillLog }
+local FILLS = { list = fillList, mod = fillMod, log = fillLog, changes = fillChanges }
 
 local function retireButtons()
     state.retired = state.rowButtons
@@ -1063,7 +1318,13 @@ local function update()
     end
     settlePendingRestore()
     if valid(state.button) then
-        local label = #Loader.updates > 0 and T("Mods (update)") or T("Mods")
+        if not state.freshAt or os.clock() - state.freshAt > FRESH_SECONDS then
+            state.freshAt, state.freshCount = os.clock(), 0
+            for _, record in ipairs(entries()) do
+                if (state.whatsNew and state.whatsNew[record.id]) == nil and #unseen(record) > 0 then state.freshCount = state.freshCount + 1 end
+            end
+        end
+        local label = #Loader.updates > 0 and T("Mods (update)") or (state.freshCount > 0 and T("Mods (%d new)", state.freshCount)) or T("Mods")
         if state.buttonLabel ~= label then
             state.buttonLabel = label
             MiseryUI.setText(try(function() return state.button.Text end), label)
@@ -1103,3 +1364,29 @@ LoopInGameThreadAfterFrames(1, function()
         log("tick failed: " .. tostring(problem))
     end
 end)
+
+local DEV_VIEWS = { mod = "mod", changes = "changes", log = "log" }
+if HUB_FOLDER and Settings.readFile(HUB_FOLDER .. "\\dev.txt") then
+    local commandPath = Settings.dataPath("hub.menu.txt")
+    LoopInGameThreadWithDelay(500, function()
+        local command = Settings.readFile(commandPath)
+        if not command then return end
+        os.remove(commandPath)
+        local verb, id = command:match("^%s*(%a+)%s*([%w_]*)")
+        if verb == "open" and not state.open then
+            openPage()
+        elseif verb == "close" and state.open then
+            closePage(true)
+        elseif DEV_VIEWS[verb] and id ~= "" then
+            state.modId = id
+            navigate(DEV_VIEWS[verb], "start")
+        elseif verb == "list" then
+            navigate("list", "start")
+        elseif verb == "report" then
+            local text, problem = Report.build(nil, id ~= "" and id or nil)
+            local path = text and Report.save(text)
+            log(string.format("menu report: %s", path and (#text .. " chars -> " .. path) or tostring(problem)))
+        end
+        log(string.format("menu command %q: open=%s view=%s", command:gsub("%s+$", ""), tostring(state.open), tostring(state.view)))
+    end)
+end

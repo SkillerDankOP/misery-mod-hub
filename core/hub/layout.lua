@@ -37,7 +37,28 @@ local function viewport(pawn)
     return { width = size.X / scale, height = size.Y / scale }
 end
 
+local STATION_OPEN = "/Game/SurvivalGameKitV2/Components/BP_PlayerInventory.BP_PlayerInventory_C:ClientOpenExtInv"
+local STATION_PANELS, HOOK_RETRY_SECONDS = { "BP_ExtCraftingMenu_C", "BP_ExtCookingMenu_C" }, 2
+local station = { hooked = false, triedAt = -100, opened = false }
+
+local function hookStation(now)
+    if station.hooked or now - station.triedAt < HOOK_RETRY_SECONDS then return end
+    station.triedAt = now
+    station.hooked = pcall(RegisterHook, STATION_OPEN, function(_, inventoryParam)
+        local inventory = try(function() return inventoryParam:get() end)
+        local owner = valid(inventory) and try(function() return inventory:GetOwner() end)
+        if valid(owner) and not PLAYER_OWNERS[MiseryUI.className(owner)] then station.opened = true end
+    end)
+end
+
 local function containerOpen()
+    if station.opened then return true end
+    for _, class in ipairs(STATION_PANELS) do
+        for _, widget in ipairs(FindAllOf(class) or {}) do
+            local name = valid(widget) and (try(function() return widget:GetFullName() end) or "") or ""
+            if not name:find("Default__", 1, true) and try(function() return widget:IsVisible() end) == true then return true end
+        end
+    end
     for _, class in ipairs({ "BP_ContainerWindow_C", "BP_InventoryPanel_C" }) do
         for _, widget in ipairs(FindAllOf(class) or {}) do
             local name = valid(widget) and (try(function() return widget:GetFullName() end) or "") or ""
@@ -64,13 +85,14 @@ function Layout.screen()
         local gameplay = StaticFindObject("/Script/Engine.Default__GameplayStatics")
         screen.paused = valid(gameplay) and try(function() return gameplay:IsGamePaused(pawn) end) == true
         screen.inventory = try(function() return inventory.InventoryOpen end) == true
+        hookStation(now)
         if screen.inventory then
             if now - cache.containerAt >= CONTAINER_SECONDS then
                 cache.containerAt, cache.container = now, containerOpen()
             end
             screen.container = cache.container == true
         else
-            cache.container = false
+            cache.container, station.opened = false, false
             screen.container = false
         end
         screen.fullscreen = next(claims) ~= nil

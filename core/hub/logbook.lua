@@ -51,8 +51,40 @@ function Logbook.select(match, offset, limit)
     return list, found
 end
 
+local COST_WINDOW = 5
+local costs = {}
+
+local function costOf(source)
+    local cost = costs[source]
+    if not cost then
+        cost = { spent = 0, peak = 0, since = os.clock(), rate = 0, longest = 0, reported = -100 }
+        costs[source] = cost
+    end
+    return cost
+end
+
+local function charge(cost, spent)
+    cost.spent = cost.spent + spent
+    if spent > cost.peak then cost.peak = spent end
+    local now = os.clock()
+    local window = now - cost.since
+    if window >= COST_WINDOW then
+        cost.rate, cost.longest, cost.reported = cost.spent / window * 1000, cost.peak * 1000, now
+        cost.spent, cost.peak, cost.since = 0, 0, now
+    end
+end
+
+function Logbook.cost(source)
+    local cost = costs[source]
+    if not cost then return nil end
+    if os.clock() - cost.reported > COST_WINDOW * 2 then return 0, 0 end
+    return cost.rate, cost.longest
+end
+
 function Logbook.guard(source, callback)
-    local function finish(ok, ...)
+    local cost = costOf(source)
+    local function finish(started, ok, ...)
+        charge(cost, os.clock() - started)
         if not ok then
             local problem = ...
             pcall(Logbook.add, tostring(problem), "error", source)
@@ -60,7 +92,7 @@ function Logbook.guard(source, callback)
         end
         return ...
     end
-    return function(...) return finish(pcall(callback, ...)) end
+    return function(...) return finish(os.clock(), pcall(callback, ...)) end
 end
 
 _G.print = function(...)

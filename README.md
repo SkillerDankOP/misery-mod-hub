@@ -22,6 +22,8 @@ The loader, mod manager and settings menu for MISERY mods. Install it once; ever
 
 **Uninstall.cmd** in the same folder removes the Hub, and UE4SS too if the installer added it. Clear the launch option first if you set one.
 
+**Report.cmd** there gathers the logs for a bug report into one file on your Desktop and can upload it for a link.
+
 ## Features
 - **Loader**: loads every subscribed Hub mod in dependency order, including mods that finish downloading after the game starts.
 - **Other mod formats**: Mods Framework and plain UE4SS mods get a switch, the mod log and safe mode. The installer keeps MISERY UE4SS and adds the Hub next to it.
@@ -44,7 +46,7 @@ The loader, mod manager and settings menu for MISERY mods. Install it once; ever
 A Hub mod is a folder with a **misery-mod.lua** manifest and Lua scripts. Each mod gets a **Hub** table: settings on the Mods page (including rebindable keys and buttons), translations, data files, logging, dependencies, a hot reload key for local testing, and the UI kit these mods use to copy the game's own widgets and show game-style dialogs. Start with the [modding guide](docs/modding.md) and the HelloHub example in the source repo; NewMod.cmd next to it copies the example under your own id. Coming from the Mods Framework? The [porting guide](docs/porting.md) walks through the move.
 
 ## Trouble?
-Last checked in game on 2026-11-29 with game build 26823796 and Hub 1.7.0. The [troubleshooting guide](docs/troubleshooting.md) covers a missing Mods button, antivirus, game updates and resets.
+Last checked in game on 2026-11-29 with game build 26823796 and Hub 1.8.0. The [troubleshooting guide](docs/troubleshooting.md) covers a missing Mods button, antivirus, game updates and resets.
 
 ## Source and issues
 [github.com/SkillerDankOP/misery-mod-hub](https://github.com/SkillerDankOP/misery-mod-hub)

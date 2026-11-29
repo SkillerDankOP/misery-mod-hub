@@ -41,7 +41,7 @@ The manifest runs in an empty sandbox, so keep it to plain values.
 ## 4. The Hub API
 | Member | What it does |
 |---|---|
-| Hub.version, Hub.api | Hub version string and API level (6). |
+| Hub.version, Hub.api | Hub version string and API level (7). |
 | Hub.mod | A copy of your manifest. |
 | Hub.log(message) | Writes *[<your id>] message* to UE4SS.log and the Mod log. |
 | Hub.dataPath(name) | Full path for your own file: %LOCALAPPDATA%\MISERY\Saved\MiseryMods.<id>.<name>. Survives updates and reinstalls. |
@@ -55,12 +55,27 @@ The manifest runs in an empty sandbox, so keep it to plain values.
 | Hub.layout | Places on-screen panels so mods do not overlap; see section 6. API level 6. |
 | Hub.notify(text, color) | Shows a game-style note at the top of the screen. API level 6. |
 | Hub.actions | Adds your own entries to the right-click menu of inventory items; see section 6. API level 6. |
+| Hub.events | Tells your mod when a save loads, the player respawns, dies or saves, a day passes, an emission ends or a stat grows; see below. API level 7. |
 
 **Data other mods share** (check for nil: the mod may not be installed):
 - **Hub.shared("MiseryMap")**: *addMarker(key, {X, Y, Z}, label, {R, G, B})* puts a marker on the compass and mini-map, *removeMarker(key)* takes it away. Markers last until removed or until Map and Compass reloads; up to 64.
 - **Hub.shared("MiseryChronicle")**: *note(text)* adds a line to the player's chronicle with the in-game day and time.
 - **Hub.shared("MiseryStorage")**: *containers(radiusMeters)* lists nearby storage with key, name, role, distance and an *items()* function; *item(id)* gives name, category, weight and maxStack; *places()* lists named or role-marked containers with their position. Read-only. A container scan takes milliseconds, so call it from a button or every few seconds, not every frame.
 HelloHub's last two buttons use both.
+
+**Hub.events** (API level 7) hooks the game once for every mod, so you need no RegisterHook of your own for these:
+```lua
+local handle = Hub.events.on("load", function(event) end)   -- event.slot, event.first
+handle.off()                                                -- stop listening
+```
+- **load**: a save finished loading. *slot* is its slot name, *first* is true for the first load since the game started. Subscribe while a save is already loaded and your handler runs once within a second.
+- **respawn**: a new player character in the same save, without a load. *slot*.
+- **death**: the player died (not an NPC). *location* is {X, Y, Z}, or nil if it could not be read.
+- **save**: the game saved. *slot* is the slot written; an autosave's ends in _Auto.
+- **day**: the in-game day changed. *day* is the day of the year (1 to 360), *passed* how many days went by (1 to 30).
+- **emission**: the player lived through an emission. *count* is the new total for the save.
+- **stat**: the game added to one of the player's stats. *name* such as "WOLF_KILLED", *amount*.
+Every event also carries *slot*. Day and emission stay quiet for 10 seconds after a load or respawn, so values the game restores never count as new. Handlers run on the game thread; an error is logged under your mod and never stops other mods' handlers. Handlers are removed when your mod unloads.
 
 ## 5. Settings
 ```lua
@@ -171,6 +186,7 @@ A local copy wins over a Workshop copy with the same id, so you can test an upda
 - Upload the mod folder itself as the item content, with misery-mod.lua at its root.
 - On the item page, use Add/Remove Required Items to add **MISERY Mod Hub**, so Steam offers it to your subscribers.
 - Bump the version for each update and never change the id.
+- Optional: a **CHANGES.txt** next to misery-mod.lua feeds the "What's new" section on your mod's page and the update count on the Mods button. Each block is a version on its own line followed by one note per line; separate blocks with a blank line, newest first.
 The HelloHub example in the Hub's source repo ({repo}, folder examples/HelloHub) covers all of the above in about 50 lines. Moving a Mods Framework mod over? See the {guide:porting}.
 
 ## 10. Game reference

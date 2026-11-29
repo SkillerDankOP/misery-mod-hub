@@ -256,6 +256,29 @@ local HubActions = {}
 ---@return HubItemAction
 function HubActions.item(spec) end
 
+---@alias HubEventName "load"|"respawn"|"death"|"save"|"day"|"emission"|"stat"
+
+---@class HubEvent
+---@field slot string Loaded save slot; for save, the slot written.
+---@field first boolean? load: true for the first load since the game started.
+---@field location { X: number, Y: number, Z: number }? death: where the player died, nil if unreadable.
+---@field day integer? day: day of the in-game year, 1 to 360.
+---@field passed integer? day: days since the last day event, 1 to 30.
+---@field count integer? emission: emissions survived in this save, after the new one.
+---@field name string? stat: stat name such as "WOLF_KILLED".
+---@field amount number? stat: amount added.
+
+---@class HubEventHandle
+local HubEventHandle = {}
+function HubEventHandle.off() end
+
+---@class HubEvents
+local HubEvents = {}
+---@param name HubEventName
+---@param fn fun(event: HubEvent) Runs on the game thread; an error is logged under your mod and stops only this call.
+---@return HubEventHandle
+function HubEvents.on(name, fn) end
+
 ---@class MiseryChronicleShared
 local MiseryChronicleShared = {}
 ---@param text string Up to 200 characters.
@@ -264,13 +287,14 @@ function MiseryChronicleShared.note(text) end
 
 ---@class HubApi
 ---@field version string Hub version.
----@field api integer API level, 6 since Hub 1.7.0.
+---@field api integer API level, 7 since Hub 1.8.0.
 ---@field mod HubManifest Copy of this mod's manifest.
 ---@field language "en"|"ru"
 ---@field ui HubUI
 ---@field modal HubModal
 ---@field layout HubLayout
 ---@field actions HubActions Entries in the inventory item right-click menu; API level 6.
+---@field events HubEvents Game lifecycle events hooked once by the Hub; API level 7.
 Hub = {}
 
 ---@param text string
