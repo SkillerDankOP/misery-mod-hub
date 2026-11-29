@@ -1,5 +1,7 @@
 local function log(message) print("[MiseryModHub] " .. message .. "\n") end
 
+pcall(os.setlocale, ".UTF8", "ctype")
+
 local source = debug.getinfo(1, "S").source:gsub("^@", ""):gsub("/", "\\")
 local home = source:match("^(.*)\\Scripts\\[^\\]+$")
 if not home then

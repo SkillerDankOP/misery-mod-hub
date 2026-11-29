@@ -1,6 +1,8 @@
 local context = ...
 
-local HUB_API = 4
+pcall(os.setlocale, ".UTF8", "ctype")
+
+local HUB_API = 5
 local RESCAN_SECONDS, RESCAN_LIMIT, UPDATE_CHECK_SECONDS = 15, 8, 120
 
 local function log(message) print("[MiseryModHub] " .. message .. "\n") end

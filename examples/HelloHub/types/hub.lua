@@ -78,11 +78,13 @@ function HubSettings.values() end
 ---@field subtitle string?
 ---@field range { min: number, max: number, value: number }?
 ---@field presets { label: string, value: number }[]?
----@field format fun(value: number): string?
+---@field format fun(value: any): string?
 ---@field input { value: string?, hint: string? }?
+---@field choices { label: string, value: any }[]? API level 5: a list to pick from instead of range.
+---@field value any? The choice selected when the dialog opens.
 ---@field confirm string?
 ---@field cancel string?
----@field onConfirm fun(value: number|string)?
+---@field onConfirm fun(value: any)?
 ---@field onCancel fun()?
 
 ---@class HubModal
@@ -92,6 +94,11 @@ function HubModal.open(spec) end
 ---@return boolean
 function HubModal.isOpen() end
 function HubModal.close() end
+---@param value any Selects a choice, sets the slider or fills the text field.
+---@return boolean
+function HubModal.choose(value) end
+---@return boolean
+function HubModal.confirm() end
 
 ---@class HubCloneOptions
 ---@field skip fun(widget: any, name: string, kind: string): boolean?
@@ -179,9 +186,15 @@ function MiseryStorageShared.item(id) end
 ---@return MiseryStoragePlace[]
 function MiseryStorageShared.places() end
 
+---@class MiseryChronicleShared
+local MiseryChronicleShared = {}
+---@param text string Up to 200 characters.
+---@return boolean added
+function MiseryChronicleShared.note(text) end
+
 ---@class HubApi
 ---@field version string Hub version.
----@field api integer API level, 4 since Hub 1.5.0.
+---@field api integer API level, 5 since Hub 1.6.0.
 ---@field mod HubManifest Copy of this mod's manifest.
 ---@field language "en"|"ru"
 ---@field ui HubUI
@@ -223,6 +236,7 @@ function Hub.share(value) end
 
 ---@overload fun(id: "MiseryMap"): MiseryMapShared?
 ---@overload fun(id: "MiseryStorage"): MiseryStorageShared?
+---@overload fun(id: "MiseryChronicle"): MiseryChronicleShared?
 ---@param id string
 ---@return table?
 function Hub.shared(id) end

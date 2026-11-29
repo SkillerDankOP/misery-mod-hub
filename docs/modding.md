@@ -55,6 +55,7 @@ The manifest runs in an empty sandbox, so keep it to plain values.
 
 **Data other mods share** (check for nil: the mod may not be installed):
 - **Hub.shared("MiseryMap")**: *addMarker(key, {X, Y, Z}, label, {R, G, B})* puts a marker on the compass and mini-map, *removeMarker(key)* takes it away. Markers last until removed or until Map and Compass reloads; up to 64.
+- **Hub.shared("MiseryChronicle")**: *note(text)* adds a line to the player's chronicle with the in-game day and time.
 - **Hub.shared("MiseryStorage")**: *containers(radiusMeters)* lists nearby storage with key, name, role, distance and an *items()* function; *item(id)* gives name, category, weight and maxStack; *places()* lists named or role-marked containers with their position. Read-only. A container scan takes milliseconds, so call it from a button or every few seconds, not every frame.
 HelloHub's last two buttons use both.
 
@@ -116,7 +117,8 @@ Hub.modal.open({
     onConfirm = function(text) end,
 })
 ```
-Hub.modal.isOpen() and Hub.modal.close() are there too; the Hub handles input while it is open.
+*choices = { { label = "Expedition", value = "exp" }, ... }* with *value* shows a list to pick from instead (without range); onConfirm gets the picked value and *format* fills the subtitle for it. API level 5.
+Hub.modal.isOpen(), Hub.modal.close(), Hub.modal.choose(value) and Hub.modal.confirm() are there too; the Hub handles input while it is open.
 
 ## 7. Rules that keep the game stable
 - Never use LoopAsync or run Lua off the game thread; UE4SS 4.0.0 does not lock async Lua, and the game crashes. Use LoopInGameThreadWithDelay, LoopInGameThreadAfterFrames and hooks.

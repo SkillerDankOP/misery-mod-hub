@@ -52,14 +52,15 @@ function Logbook.select(match, offset, limit)
 end
 
 function Logbook.guard(source, callback)
-    return function(...)
-        local results = table.pack(pcall(callback, ...))
-        if not results[1] then
-            pcall(Logbook.add, tostring(results[2]), "error", source)
-            error(results[2], 0)
+    local function finish(ok, ...)
+        if not ok then
+            local problem = ...
+            pcall(Logbook.add, tostring(problem), "error", source)
+            error(problem, 0)
         end
-        return table.unpack(results, 2, results.n)
+        return ...
     end
+    return function(...) return finish(pcall(callback, ...)) end
 end
 
 _G.print = function(...)

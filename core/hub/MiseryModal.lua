@@ -126,6 +126,9 @@ local function build(hud)
                 ui.presetRow = MiseryUI.make(hud, "HorizontalBox")
                 local slot = list:AddChildToVerticalBox(ui.presetRow)
                 pcall(function() slot:SetPadding(margin) end)
+                ui.choiceList = MiseryUI.make(hud, "VerticalBox")
+                slot = list:AddChildToVerticalBox(ui.choiceList)
+                pcall(function() slot:SetPadding(margin) end)
                 local track = MiseryUI.make(hud, "Slider")
                 local template = sliderTemplate()
                 if template then MiseryUI.copyStyle(track, template) end
@@ -144,6 +147,9 @@ local function build(hud)
         margin = sideMargin(map)
         ui.presetRow = MiseryUI.make(hud, "HorizontalBox")
         list:AddChildToVerticalBox(ui.presetRow)
+        ui.choiceList = MiseryUI.make(hud, "VerticalBox")
+        local slot = list:AddChildToVerticalBox(ui.choiceList)
+        pcall(function() slot:SetPadding(margin) end)
         addInput(hud, list, margin, ui, map.WarningDescriptionText)
     end
     ui.optionSource = optionSource
@@ -171,6 +177,16 @@ local function showValue()
         local active = preset.value == state.value or try(function() return preset.button:IsHovered() end) == true
         if valid(preset.selected) then pcall(function() preset.selected:SetVisibility(active and VISIBLE or COLLAPSED) end) end
         if valid(preset.text) then pcall(function() preset.text:SetRenderOpacity(active and 1.0 or 0.6) end) end
+    end
+end
+
+local function showChoice()
+    local ui, spec = state.ui, state.spec
+    if spec.format then MiseryUI.setText(ui.map.WarningSubtitleText, spec.format(state.value)) end
+    for _, choice in ipairs(ui.choices) do
+        local active = choice.value == state.value or try(function() return choice.button:IsHovered() end) == true
+        if valid(choice.selected) then pcall(function() choice.selected:SetVisibility(active and VISIBLE or COLLAPSED) end) end
+        if valid(choice.text) then pcall(function() choice.text:SetRenderOpacity(active and 1.0 or 0.6) end) end
     end
 end
 
@@ -225,6 +241,27 @@ function Modal.open(hud, spec)
         end
     end
     pcall(function() ui.presetRow:SetVisibility(#ui.presets > 0 and 4 or COLLAPSED) end)
+    MiseryUI.clear(ui.choiceList)
+    ui.choices = {}
+    local choices = not range and spec.choices or nil
+    for index, choice in ipairs(choices or {}) do
+        local entry = option(hud, ui.optionSource, ui.map.WarningDescriptionText, choice.label)
+        if entry and valid(ui.choiceList) then
+            entry.value = choice.value
+            local slot = ui.choiceList:AddChildToVerticalBox(entry.root)
+            if index > 1 then
+                local gap = try(function() return ui.map.WarningDescriptionText.Font.Size end) or 0
+                pcall(function() slot:SetPadding({ Left = 0, Top = gap * 0.3, Right = 0, Bottom = 0 }) end)
+            end
+            ui.choices[#ui.choices + 1] = entry
+        end
+    end
+    pcall(function() ui.choiceList:SetVisibility(#ui.choices > 0 and 4 or COLLAPSED) end)
+    if choices then
+        state.value = spec.value
+        if state.value == nil and choices[1] then state.value = choices[1].value end
+        showChoice()
+    end
     pcall(function() ui.sliderRow:SetVisibility(range and 4 or COLLAPSED) end)
     if range and valid(ui.slider) then
         pcall(function()
@@ -257,6 +294,23 @@ function Modal.close()
     state.spec = nil
 end
 
+function Modal.choose(value)
+    if not Modal.isOpen() then return false end
+    if state.spec.range then setValue(tonumber(value) or state.value) else state.value = value end
+    if state.spec.input and valid(state.ui.input) then pcall(function() state.ui.input:SetText(FText(tostring(value))) end) end
+    return true
+end
+
+function Modal.confirm()
+    if not Modal.isOpen() then return false end
+    local ui, spec = state.ui, state.spec
+    local value = state.value
+    if spec.input then value = valid(ui.input) and try(function() return ui.input:GetText():ToString() end) or "" end
+    Modal.close()
+    if spec.onConfirm then spec.onConfirm(value) end
+    return true
+end
+
 local function pressed(key, button)
     local down = valid(button) and try(function() return button:IsPressed() end) == true
     local edge = down and not state.edges[key]
@@ -273,12 +327,14 @@ function Modal.poll()
         end
         local raw = valid(ui.slider) and try(function() return ui.slider:GetValue() end)
         if type(raw) == "number" and clamp(raw, spec.range) ~= state.value then setValue(raw) else showValue() end
+    elseif #ui.choices > 0 then
+        for index, choice in ipairs(ui.choices) do
+            if pressed("choice" .. index, choice.button) then state.value = choice.value end
+        end
+        showChoice()
     end
     if pressed("confirm", ui.map.YesButton) then
-        local value = state.value
-        if spec.input then value = valid(ui.input) and try(function() return ui.input:GetText():ToString() end) or "" end
-        Modal.close()
-        if spec.onConfirm then spec.onConfirm(value) end
+        Modal.confirm()
     elseif pressed("cancel", ui.map.NoButton) then
         Modal.close()
         if spec.onCancel then spec.onCancel() end

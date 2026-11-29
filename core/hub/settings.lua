@@ -2,7 +2,23 @@ local Keys = require("keys")
 
 local Settings = {}
 
-local STORE = (os.getenv("LOCALAPPDATA") or ".") .. "\\MISERY\\Saved\\MiseryMods."
+local function savedFolder()
+    local env = os.getenv("LOCALAPPDATA")
+    if env and env ~= "" and not env:find("[%?\128-\255]") then return env .. "\\MISERY\\Saved\\" end
+    local ok, folder = pcall(function()
+        local kismet = StaticFindObject("/Script/Engine.Default__KismetSystemLibrary")
+        local paths = StaticFindObject("/Script/Engine.Default__BlueprintPathsLibrary")
+        local saved = kismet:GetProjectSavedDirectory():ToString()
+        return paths:ConvertRelativePathToFull(saved, ""):ToString()
+    end)
+    if ok and type(folder) == "string" and folder ~= "" then
+        folder = folder:gsub("/", "\\")
+        return folder:sub(-1) == "\\" and folder or folder .. "\\"
+    end
+    return (env or ".") .. "\\MISERY\\Saved\\"
+end
+
+local STORE = savedFolder() .. "MiseryMods."
 Settings.store = STORE
 Settings.settingsPath = STORE .. "settings.txt"
 

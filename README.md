@@ -34,7 +34,7 @@ The loader, mod manager and settings menu for MISERY mods. Install it once; ever
 - [Storage Overhaul: Sort, Deposit, Base Overview](https://steamcommunity.com/sharedfiles/filedetails/?id=3847015855)
 - [UI Scale and Fonts](https://steamcommunity.com/sharedfiles/filedetails/?id=3847015899)
 - [Placement Grid](https://steamcommunity.com/sharedfiles/filedetails/?id=3847015938)
-- [Survival Info: Crops, Fuel, Item Details](https://steamcommunity.com/sharedfiles/filedetails/?id=3847287835)
+- [Survival Info: Base Board, Alerts, Crops, Fuel](https://steamcommunity.com/sharedfiles/filedetails/?id=3847287835)
 - [Map and Compass: Large Map, Mini-map, Markers](https://steamcommunity.com/sharedfiles/filedetails/?id=3847362725)
 
 ## For modders
