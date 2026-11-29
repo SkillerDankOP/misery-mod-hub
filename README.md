@@ -1,6 +1,8 @@
 # MISERY Mod Hub
 The loader, mod manager and settings menu for MISERY mods. Install it once; every Hub mod you subscribe to loads and updates through the Workshop from then on.
 
+*These mods are new and still in active development, so bugs can slip through. If something breaks, a comment saying what happened (with your UE4SS.log, see the [troubleshooting guide](docs/troubleshooting.md)) helps most. Replies can take a little while, thanks for your patience.*
+
 ## Why the Hub?
 - **One install for all your mods**: Hub mods, Mods Framework mods and plain UE4SS mods load straight from your subscriptions.
 - **A Mods page in the game**: switch any mod on or off, change its settings, read the mod log, and see when two mods do the same job.
@@ -36,6 +38,7 @@ The loader, mod manager and settings menu for MISERY mods. Install it once; ever
 - [Placement Grid](https://steamcommunity.com/sharedfiles/filedetails/?id=3847015938)
 - [Survival Info: Base Board, Alerts, Crops, Fuel](https://steamcommunity.com/sharedfiles/filedetails/?id=3847287835)
 - [Map and Compass: Large Map, Mini-map, Markers](https://steamcommunity.com/sharedfiles/filedetails/?id=3847362725)
+- [Chronicle: Run Journal and Survival Stats](https://steamcommunity.com/sharedfiles/filedetails/?id=3847981590)
 
 ## For modders
 A Hub mod is a folder with a **misery-mod.lua** manifest and Lua scripts. Each mod gets a **Hub** table: settings on the Mods page (including rebindable keys and buttons), translations, data files, logging, dependencies, a hot reload key for local testing, and the UI kit these mods use to copy the game's own widgets and show game-style dialogs. Start with the [modding guide](docs/modding.md) and the HelloHub example in the source repo; NewMod.cmd next to it copies the example under your own id. Coming from the Mods Framework? The [porting guide](docs/porting.md) walks through the move.
