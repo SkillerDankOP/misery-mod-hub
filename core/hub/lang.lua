@@ -52,6 +52,7 @@ Lang.hub = Lang.translate({
         ["Source: %s"] = "Источник: %s",
         ["Workshop"] = "Мастерская",
         ["Local"] = "Локальный",
+        ["Manual install"] = "Ручная установка",
         ["Mods Framework"] = "Mods Framework",
         ["UE4SS"] = "UE4SS",
         ["overlaps with %s: %s"] = "пересекается с %s: %s",

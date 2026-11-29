@@ -305,7 +305,8 @@ function Loader.add(folder, source)
     if manifest.id == Loader.hubId then return nil end
     local existing = byId[manifest.id]
     if existing then
-        if existing.source == "local" or existing.status == "loaded" then return existing end
+        if existing.status == "loaded" then return existing end
+        if existing.source == "local" and (Loader.devCopy or not Loader.older(existing.version or "0", manifest.version or "0")) then return existing end
     end
     local record = {
         id = manifest.id, name = manifest.name, version = manifest.version, folder = folder, source = source,

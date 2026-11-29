@@ -432,6 +432,7 @@ local function sourceText(record)
     local legacy = full and full.manifest and full.manifest.legacy
     if legacy then return T(legacy) end
     local source = SOURCE_TEXT[record.source]
+    if record.source == "local" and not Loader.devCopy then source = "Manual install" end
     return source and T(source)
 end
 

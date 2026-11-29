@@ -107,11 +107,27 @@ function Invoke-Install {
 
     New-Item -ItemType Directory -Force -Path (Join-Path $hub 'Scripts') | Out-Null
     New-Item -ItemType Directory -Force -Path (Join-Path $hub 'fonts') | Out-Null
+    New-Item -ItemType Directory -Force -Path (Join-Path $hub 'mods') | Out-Null
     Copy-Item -LiteralPath (Join-Path $payload 'bootstrap\main.lua') -Destination (Join-Path $hub 'Scripts\main.lua') -Force
     Set-Content -LiteralPath (Join-Path $hub 'enabled.txt') -Value ''
+    $fromWorkshop = $item -match '\\steamapps\\workshop\\content\\'
+    if (-not $fromWorkshop) {
+        $core = Join-Path $hub 'core'
+        if (Test-Path -LiteralPath $core) { Remove-Item -LiteralPath $core -Recurse -Force }
+        New-Item -ItemType Directory -Force -Path $core | Out-Null
+        foreach ($name in @('misery-mod.lua', 'hub', 'CHANGES.txt')) {
+            $source = Join-Path $item $name
+            if (Test-Path -LiteralPath $source) { Copy-Item -LiteralPath $source -Destination $core -Recurse -Force }
+        }
+        Write-Host "Hub core copied into $core"
+    }
     Write-Host "MISERY Mod Hub installed into $hub"
     Write-Host "Your own fonts go in $(Join-Path $hub 'fonts')"
-    Write-Host 'Start the game; subscribed Hub mods load automatically.'
+    if ($fromWorkshop) {
+        Write-Host 'Start the game; subscribed Hub mods load automatically.'
+    } else {
+        Write-Host "Unzip Hub mods into $(Join-Path $hub 'mods'), one folder per mod, then start the game."
+    }
 }
 
 function Get-QuotedArguments([string[]]$arguments) {

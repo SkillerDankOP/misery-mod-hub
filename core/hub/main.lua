@@ -131,6 +131,7 @@ local function devWorkshopFolders()
 end
 
 local localFolders = Loader.localFolders(context.home)
+Loader.devCopy = Settings.readFile(context.core .. "\\dev.txt") ~= nil
 local languages = {}
 for _, choice in ipairs(Lang.choices) do languages[#languages + 1] = { value = choice.value, label = choice.label } end
 local hubSchema = {
@@ -140,7 +141,7 @@ local hubSchema = {
     { key = "openLog", label = "UE4SS log", type = "button", text = "Open" },
     { key = "diagnostics", label = "Report for bug reports", type = "button", text = "Save" },
 }
-if #localFolders > 0 then
+if Loader.devCopy and #localFolders > 0 then
     table.insert(hubSchema, { key = "reloadKey", label = "Reload local mods", type = "keybind", default = "" })
     table.insert(hubSchema, { key = "reloadNow", label = "Reload local mods now", type = "button", text = "Reload" })
 end
@@ -175,7 +176,7 @@ hubSettings.onPress("diagnostics", function()
         log("diagnostics failed: " .. tostring(problem))
     end
 end)
-if #localFolders > 0 then
+if Loader.devCopy and #localFolders > 0 then
     local function reload()
         local loaded, total = Loader.reload(context.home, makeApi)
         log(string.format("reloaded local mods: %d of %d loaded", loaded, total))
