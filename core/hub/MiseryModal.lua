@@ -1,4 +1,5 @@
 local MiseryUI = require("MiseryUI")
+local World = require("world")
 
 local Modal = {}
 local valid, try = MiseryUI.valid, MiseryUI.try
@@ -198,13 +199,9 @@ local function setValue(value)
 end
 
 local function playerHud()
-    for _, inventory in ipairs(FindAllOf("BP_PlayerInventory_C") or {}) do
-        local name = try(function() return inventory:GetFullName() end) or ""
-        if valid(inventory) and not name:find("Default__", 1, true) then
-            local hud = try(function() return inventory.PlayerHUD end)
-            if valid(hud) then return hud end
-        end
-    end
+    local inventory = World.player()
+    local hud = inventory and try(function() return inventory.PlayerHUD end)
+    return valid(hud) and hud or nil
 end
 
 function Modal.open(hud, spec)

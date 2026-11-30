@@ -4,18 +4,19 @@ Most problems come down to the Hub not being installed, a download not finished,
 ## Find the game and the log
 - In Steam, right-click MISERY, then Manage, then Browse local files.
 - The log is **MISERY\Binaries\Win64\ue4ss\UE4SS.log**, or in the MISERY UE4SS item's ue4ss folder if you use that. It is rewritten at every launch, so look at it right after the problem happens. The UE4SS log button under MISERY Mod Hub on the Mods page opens it.
+- The Hub's folder below means its Workshop folder (steps on the Hub page), or the folder you unzipped the Nexus Mods download into.
 
 ## There is no Mods button in Settings
 1. Open UE4SS.log and search for *[MiseryModHub] START*.
-2. No UE4SS.log at all: UE4SS is not installed or not starting. Run **Install.cmd** from the Hub's Workshop folder (steps on the Hub page).
+2. No UE4SS.log at all: UE4SS is not installed or not starting. Run **Install.cmd** from the Hub's folder (steps on the Hub page).
 3. The log exists but has no *MiseryModHub* line: run Install.cmd again; it only adds what is missing.
-4. *hub core not found*: you are not subscribed to MISERY Mod Hub, or it is still downloading. Subscribe, wait for Steam to finish, restart the game.
+4. *hub core not found*: you are not subscribed to MISERY Mod Hub, or it is still downloading. Subscribe, wait for Steam to finish, restart the game. With the Nexus Mods download, run its Install.cmd again.
 
 ## Antivirus removed a file
 UE4SS starts through a file called **dwmapi.dll** next to the game's exe, which some antivirus tools flag. The Hub ships the official UE4SS 4.0.0 release unchanged. Restore the file from quarantine, add an exception for the game folder, and run Install.cmd again.
 
 ## The game crashes at start after a game update
-A game update can break UE4SS until it is updated. Run **Uninstall.cmd** from the Hub's Workshop folder to play without mods, and install again once the Hub page reports a fix. Your settings stay where they are.
+A game update can break UE4SS until it is updated. Run **Uninstall.cmd** from the Hub's folder to play without mods, and install again once the Hub page reports a fix. Your settings stay where they are.
 
 ## What the Mods page tells you
 The Mods page lists every mod with its status. Click the status to open that mod's page: its switch, settings, the reason for any problem and its latest log lines. The Filter row narrows the list to problems, updates or mods you switched off.
@@ -26,21 +27,21 @@ The Mods page lists every mod with its status. Click the status to open that mod
 | Restart pending | You changed its switch; it applies at the next launch. |
 | Update | Steam downloaded a new version during play; restart the game to use it. |
 | Elsewhere | Something else already runs this mod: Mods Framework, or a copy of the mod in ue4ss\Mods. Remove that to run it through the Hub. |
-| Error | The mod did not start. Its page says why: a missing required mod (often with its Workshop item number), a Hub that is too old (Steam updates it on its own; restart Steam if not), or a script error to report to that mod's author. |
+| Error | The mod did not start. Its page says why: a missing required mod (often with its Workshop item number), a Hub that is too old (Steam updates it on its own; restart Steam if not, or install the newest Nexus Mods download), or a script error to report to that mod's author. |
 
-## A mod I just subscribed to does not show up
-The Hub checks for finished downloads for two minutes after the game starts. If Steam took longer, restart the game.
+## A mod I just added does not show up
+The Hub checks for finished downloads for two minutes after the game starts. If Steam took longer, restart the game. A mod downloaded from Nexus Mods goes into the Hub's mods folder (MiseryModHub\mods), one folder per mod, before the game starts.
 
 ## Reset settings
 Close the game and delete **%LOCALAPPDATA%\MISERY\Saved\MiseryMods.settings.txt**. Every mod falls back to its defaults. Other MiseryMods.* files hold mod data such as storage roles; delete those only to wipe that mod's data.
 
 ## Remove everything
-1. Run **Uninstall.cmd** from the Hub's Workshop folder. It removes the Hub, and UE4SS too if the Hub installed it.
-2. Unsubscribe from the Hub and its mods.
+1. Run **Uninstall.cmd** from the Hub's folder. It removes the Hub, and UE4SS too if the Hub installed it.
+2. Unsubscribe from the Hub and its mods, or delete the folders you unzipped.
 3. Optionally delete the MiseryMods.* files in %LOCALAPPDATA%\MISERY\Saved.
 
 ## Reporting a bug
-Open an issue on the mod's GitHub page (linked on each Workshop page) or comment on the Workshop page. Say what happened and attach a report from the session where it happened:
+Open an issue on the mod's GitHub page (linked on each mod page) or comment on the mod's Steam or Nexus Mods page. Say what happened and attach a report from the session where it happened:
 - In game, the report button under MISERY Mod Hub on the Mods page saves one with the Hub's mod list and log.
-- If the game or the Hub does not start, run **Report.cmd** from the Hub's Workshop folder. It gathers the install log, every UE4SS.log and the last in-game report into one file on your Desktop and opens it.
+- If the game or the Hub does not start, run **Report.cmd** from the Hub's folder. It gathers the install log, every UE4SS.log and the last in-game report into one file on your Desktop and opens it.
 - Either way you can upload the report to dpaste.com and paste the link instead of the file. Your Windows user name and user folder are hidden first; anyone with the link can read it, and it is deleted after 90 days. Nothing is uploaded unless you say yes.

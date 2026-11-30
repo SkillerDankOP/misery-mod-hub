@@ -1,4 +1,5 @@
 local MiseryUI = require("MiseryUI")
+local World = require("world")
 
 local Layout = {}
 local valid, try = MiseryUI.valid, MiseryUI.try
@@ -19,15 +20,7 @@ local PLAYER_OWNERS = { BP_SGKController_C = true, BP_GlobalInventoryManager_C =
 local panels, reserves, claims = {}, { ["game:vitals"] = { edge = "bottomleft", share = 0.088 } }, {}
 local cache = { screenAt = -100, containerAt = -100 }
 
-local function player()
-    if valid(cache.player) then return cache.player end
-    for _, inventory in ipairs(FindAllOf("BP_PlayerInventory_C") or {}) do
-        if valid(inventory) and not (try(function() return inventory:GetFullName() end) or "Default__"):find("Default__", 1, true) then
-            cache.player = inventory
-            return inventory
-        end
-    end
-end
+local player = World.player
 
 local function viewport(pawn)
     local layout = StaticFindObject("/Script/UMG.Default__WidgetLayoutLibrary")

@@ -3,6 +3,7 @@ local Settings = require("settings")
 local Loader = require("loader")
 local Keys = require("keys")
 local Logbook = require("logbook")
+local World = require("world")
 local T = require("lang").hub
 
 local TAG = "[MiseryModHub] "
@@ -510,12 +511,9 @@ local function createMenuButton(anchor, label)
 end
 
 local function playerHud()
-    for _, inventory in ipairs(FindAllOf("BP_PlayerInventory_C") or {}) do
-        if isInstance(inventory) then
-            local hud = try(function() return inventory.PlayerHUD end)
-            if valid(hud) then return hud end
-        end
-    end
+    local inventory = World.player()
+    local hud = inventory and try(function() return inventory.PlayerHUD end)
+    return valid(hud) and hud or nil
 end
 
 local function makeSearchBox(template)

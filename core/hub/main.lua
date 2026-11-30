@@ -2,7 +2,7 @@ local context = ...
 
 pcall(os.setlocale, ".UTF8", "ctype")
 
-local HUB_API = 7
+local HUB_API = 8
 local RESCAN_SECONDS, RESCAN_LIMIT, UPDATE_CHECK_SECONDS = 15, 8, 120
 
 local function log(message) print("[MiseryModHub] " .. message .. "\n") end
@@ -34,6 +34,7 @@ local Lang = coreRequire("lang")
 local Layout = coreRequire("layout")
 local Actions = coreRequire("actions")
 local Events = coreRequire("events")
+local World = coreRequire("world")
 local T = Lang.hub
 Lang.resolve(Loader.hubId)
 local HUB_VERSION = assert(Loader.readManifest(context.core), "hub manifest unreadable").version
@@ -108,6 +109,8 @@ local function makeApi(record)
             return handle
         end,
     }
+    api.player = World.player
+    api.slot = Events.slot
     function api.notify(text, color) return Layout.notify(text, color) end
     function api.share(value) record.shared = value end
     function api.shared(id)

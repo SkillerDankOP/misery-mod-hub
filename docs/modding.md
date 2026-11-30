@@ -41,7 +41,7 @@ The manifest runs in an empty sandbox, so keep it to plain values.
 ## 4. The Hub API
 | Member | What it does |
 |---|---|
-| Hub.version, Hub.api | Hub version string and API level (7). |
+| Hub.version, Hub.api | Hub version string and API level (8). |
 | Hub.mod | A copy of your manifest. |
 | Hub.log(message) | Writes *[<your id>] message* to UE4SS.log and the Mod log. |
 | Hub.dataPath(name) | Full path for your own file: %LOCALAPPDATA%\MISERY\Saved\MiseryMods.<id>.<name>. Survives updates and reinstalls. |
@@ -49,6 +49,7 @@ The manifest runs in an empty sandbox, so keep it to plain values.
 | Hub.settings(schema) | Adds your section to the Mods page and returns a settings handle. |
 | Hub.onUnload(fn) | Runs fn before a hot reload; remove widgets and components your mod created. |
 | Hub.mods(), Hub.isLoaded(id) | Every known mod with id, name, version, status and enabled; or whether one is loaded. |
+| Hub.player(), Hub.slot() | Your own BP_PlayerInventory_C, never another co-op player's (its PlayerHUD and SGKCharacter lead to your screen and character); and the loaded save's slot name, or nil while none is loaded. In someone else's co-op game the slot is coop_ plus the host's name. API level 8. |
 | Hub.share(value), Hub.shared(id) | Offer a table to other mods, or get the one a loaded mod offered (nil otherwise). API level 3. |
 | Hub.ui | The widget-cloning kit (same as require("MiseryUI")). |
 | Hub.modal | The game-style dialog (same as require("MiseryModal")). |
@@ -68,7 +69,7 @@ HelloHub's last two buttons use both.
 local handle = Hub.events.on("load", function(event) end)   -- event.slot, event.first
 handle.off()                                                -- stop listening
 ```
-- **load**: a save finished loading. *slot* is its slot name, *first* is true for the first load since the game started. Subscribe while a save is already loaded and your handler runs once within a second.
+- **load**: a save finished loading. *slot* is its slot name, *first* is true for the first load since the game started, *client* is true in someone else's co-op game, where the host saves and the save event never fires. Subscribe while a save is already loaded and your handler runs once within a second.
 - **respawn**: a new player character in the same save, without a load. *slot*.
 - **death**: the player died (not an NPC). *location* is {X, Y, Z}, or nil if it could not be read.
 - **save**: the game saved. *slot* is the slot written; an autosave's ends in _Auto.
@@ -192,7 +193,7 @@ The HelloHub example in the Hub's source repo ({repo}, folder examples/HelloHub)
 ## 10. Game reference
 What the Hub's own mods rely on, all read through UE4SS. Struct fields carry the game's Blueprint suffixes; copy them exactly.
 - **Player**: FindAllOf("BP_PlayerInventory_C"), skipping the Default__ object. Fields: SGKCharacter (the pawn, BP_SGKMasterCharacter_C), PlayerHUD (BP_InventoryHUD_C, whose root canvas HUDCanvasPanel takes extra HUD widgets), InventoryOpen. The view direction is pawn:GetController():GetControlRotation().
-- **Save slot**: FindFirstOf("BP_SaveSystem_C").SlotName; keep per-save files apart with it.
+- **Save slot**: Hub.slot(); keep per-save files apart with it. BP_SaveSystem_C.SlotName belongs to the host's save; a co-op guest has none of its own.
 - **Containers**: BP_MasterInventory_C components. Player-built storage has an owner that IsA BP_MasterStorageBuildPart_C. InventoryDetails holds the grid width and name; Inventory is an array of cell structs.
 - **Moving items**: player:ServerMoveItem(fromSlot, toSlot, rotated, split, 0) goes through the game's own action, so it is safe in co-op; split moves half a stack, rounded down. Never write inventory arrays directly.
 - **Item catalog**: FindFirstOf("BP_SGKGameInstance_C"): CachedItemIDToDetailsIndex maps an item id to a row of CachedItemDetails. MaxStack only counts when AllowStacking is true. Reading all rows takes about 14 ms, so spread it over frames.

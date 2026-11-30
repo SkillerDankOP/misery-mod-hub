@@ -1,5 +1,6 @@
 local Logbook = require("logbook")
 local MiseryUI = require("MiseryUI")
+local World = require("world")
 
 local Events = {}
 local valid, try = MiseryUI.valid, MiseryUI.try
@@ -57,7 +58,7 @@ end
 local function settling(now) return now - world.loadedAt < SETTLE_SECONDS end
 
 local function playerPawn()
-    local player = instance("BP_PlayerInventory_C")
+    local player = World.player()
     return player, player and try(function() return player.SGKCharacter end)
 end
 
@@ -77,7 +78,7 @@ end
 
 local function onStat(context, nameParam, amountParam)
     local self = try(function() return context:get() end)
-    local player = instance("BP_PlayerInventory_C")
+    local player = World.player()
     if not valid(self) or not player or self:GetAddress() ~= player:GetAddress() then return end
     local name = try(function() return nameParam:get():ToString() end)
     if not name then return end
@@ -114,12 +115,19 @@ end
 local function readWorld()
     local player, pawn = playerPawn()
     local hud = player and try(function() return player.PlayerHUD end)
-    local system = instance("BP_SaveSystem_C")
-    if not valid(pawn) or not valid(hud) or not system or try(function() return system.FirstLoadDone end) ~= true then return nil end
-    local slot = try(function() return system.SlotName:ToString() end)
-    slot = (slot and slot ~= "") and slot or "default"
+    if not valid(pawn) or not valid(hud) then return nil end
+    local client, slot = World.client(pawn), nil
+    if client then
+        slot = World.coopSlot(pawn)
+        if not slot then return nil end
+    else
+        local system = instance("BP_SaveSystem_C")
+        if not system or try(function() return system.FirstLoadDone end) ~= true then return nil end
+        slot = try(function() return system.SlotName:ToString() end)
+        slot = (slot and slot ~= "") and slot or "default"
+    end
     local level = try(function() return pawn:GetWorld():GetAddress() end) or 0
-    return pawn:GetAddress() .. ":" .. slot, slot, level
+    return pawn:GetAddress() .. ":" .. slot, slot, level, client
 end
 
 local function deliverLoads()
@@ -171,7 +179,7 @@ end
 
 function Events.poll()
     local now = os.clock()
-    local key, slot, level = readWorld()
+    local key, slot, level, client = readWorld()
     if not key then
         if world.key then
             world.key = nil
@@ -186,7 +194,7 @@ function Events.poll()
         if not respawned then
             world.loads = world.loads + 1
             world.serial = world.serial + 1
-            world.load = { slot = slot, first = world.loads == 1 }
+            world.load = { slot = slot, first = world.loads == 1, client = client }
             world.lastDay, world.lastEmissions = nil, nil
         end
     end
@@ -215,6 +223,8 @@ function Events.on(owner, name, fn)
     end
     return handle
 end
+
+function Events.slot() return world.key and world.slot or nil end
 
 function Events.debug()
     local counts, hooked = {}, {}
