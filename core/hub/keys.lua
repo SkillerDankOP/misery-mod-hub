@@ -54,13 +54,17 @@ local function engineKey(name)
     return key
 end
 
+local function isLocal(candidate)
+    return candidate ~= nil and candidate:IsValid() and select(2, pcall(function() return candidate:IsLocalController() end)) == true
+end
+
 local function gameSawKey(name)
     local key = engineKey(name)
     if not key then return true end
-    if not (controller and controller:IsValid()) then
+    if not isLocal(controller) then
         controller = nil
         for _, candidate in ipairs(FindAllOf("PlayerController") or {}) do
-            if candidate:IsValid() and not candidate:GetFullName():find("Default__", 1, true) then
+            if isLocal(candidate) and not candidate:GetFullName():find("Default__", 1, true) then
                 controller = candidate
                 break
             end

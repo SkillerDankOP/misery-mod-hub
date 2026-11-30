@@ -1,5 +1,5 @@
 return {
     id = "MiseryModHub",
     name = "MISERY Mod Hub",
-    version = "1.9.0",
+    version = "1.9.1",
 }
