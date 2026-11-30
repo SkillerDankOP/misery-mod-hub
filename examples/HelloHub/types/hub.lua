@@ -129,6 +129,11 @@ function HubUI.fitText(outer, textBlock) end
 ---@param class string UMG class name such as "Border" or "TextBlock".
 ---@return any?
 function HubUI.make(outer, class) end
+---@param hud any The player's HUD widget; owns the new widgets and supplies the frame style.
+---@param content any? Widget placed inside the surface.
+---@param padding number|table? Space around content.
+---@return any? overlay Dark framed panel that scales to any size; API level 9.
+function HubUI.surface(hud, content, padding) end
 ---@param kind "margin"|"color"|"slateColor"|"vector"|"brush"|"font"|"transform"|"childSize"|"buttonStyle"
 ---@return any?
 function HubUI.structValue(object, property, kind) end

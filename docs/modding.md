@@ -41,7 +41,7 @@ The manifest runs in an empty sandbox, so keep it to plain values.
 ## 4. The Hub API
 | Member | What it does |
 |---|---|
-| Hub.version, Hub.api | Hub version string and API level (8). |
+| Hub.version, Hub.api | Hub version string and API level (9). |
 | Hub.mod | A copy of your manifest. |
 | Hub.log(message) | Writes *[<your id>] message* to UE4SS.log and the Mod log. |
 | Hub.dataPath(name) | Full path for your own file: %LOCALAPPDATA%\MISERY\Saved\MiseryMods.<id>.<name>. Survives updates and reinstalls. |
@@ -118,6 +118,7 @@ Hub.language is "en" or "ru": the player's Steam language, or their pick under M
 The Hub's own mods never hand-build layouts: they copy the game's live widget trees so fonts, textures and spacing match.
 - **Hub.ui.clone(source, outer, options)** copies a widget tree with styles and slots and returns the copy plus a name-to-widget map. Options: *skip* (function: leave a widget out), *hide* (function: copy it hidden), *leaf* (set of names whose children are not copied), *wrap* (name to function that wraps the copy).
 - **find(root, name)**, **treeRoot(userWidget)**, **children(panel)**, **copyStyle(target, source)**, **copySlot(slot, sourceWidget)**, **setText(textBlock, text)**, **fitText(outer, textBlock)** (shrinks long text to fit), **make(outer, "Border")**.
+- **surface(hud, content, padding)** returns the dark framed panel the Hub's own mods use for maps, boards and the journal; it scales to any size. Stretch it under your widgets, or pass *content* with a number or margin as *padding* to wrap it. API level 9.
 - **structValue(object, property, kind)** reads a struct only if it is really there. Passing a missing struct into a game function crashes the game, so check first.
 **Hub.modal.open(spec)** shows the game's confirmation dialog, optionally with preset buttons and a slider, or a text field:
 ```lua

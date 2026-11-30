@@ -73,6 +73,69 @@ function MiseryUI.find(root, name)
     end
 end
 
+local SURFACE_FILL = { R = 0.012, G = 0.011, B = 0.009, A = 0.96 }
+local FRAME_NAME, FRAME_DEPTH = "Border_126", 6
+local PASS_THROUGH, SELF_ONLY, FILL_ALIGN = 3, 4, 0
+local frameCache = {}
+
+local function shallowFind(root, name, depth)
+    local level = { root }
+    for _ = 1, depth do
+        local deeper = {}
+        for _, widget in ipairs(level) do
+            if nameOf(widget) == name then return widget end
+            for _, child in ipairs(MiseryUI.children(widget)) do deeper[#deeper + 1] = child end
+        end
+        level = deeper
+    end
+end
+
+local function frameTemplate(hud)
+    local key = try(function() return hud:GetAddress() end)
+    if not key then return nil end
+    local found = frameCache[key]
+    if valid(found) then return found end
+    local list = try(function() return hud.BP_CharacterInvList end)
+    local root = valid(list) and treeRoot(list)
+    found = root and shallowFind(root, FRAME_NAME, FRAME_DEPTH)
+    if valid(found) then frameCache = { [key] = found } end
+    return found
+end
+
+local function layer(overlay, widget, padding)
+    local slot = try(function() return overlay:AddChildToOverlay(widget) end)
+    if not valid(slot) then return nil end
+    pcall(function()
+        slot:SetHorizontalAlignment(FILL_ALIGN)
+        slot:SetVerticalAlignment(FILL_ALIGN)
+        if padding then slot:SetPadding(type(padding) == "number" and { Left = padding, Top = padding, Right = padding, Bottom = padding } or padding) end
+    end)
+    return slot
+end
+
+function MiseryUI.surface(hud, content, padding)
+    local overlay = MiseryUI.make(hud, "Overlay")
+    if not valid(overlay) then return nil end
+    pcall(function() overlay:SetVisibility(SELF_ONLY) end)
+    local fill = MiseryUI.make(hud, "Image")
+    if valid(fill) then
+        pcall(function()
+            fill:SetVisibility(PASS_THROUGH)
+            fill:SetColorAndOpacity(SURFACE_FILL)
+        end)
+        layer(overlay, fill)
+    end
+    local template = frameTemplate(hud)
+    local frame = valid(template) and MiseryUI.make(hud, "Border")
+    if valid(frame) then
+        MiseryUI.copyStyle(frame, template)
+        pcall(function() frame:SetVisibility(PASS_THROUGH) end)
+        layer(overlay, frame)
+    end
+    if valid(content) then layer(overlay, content, padding) end
+    return overlay
+end
+
 local CHECKS = {
     margin = function(value) return type(value.Left) == "number" end,
     color = function(value) return type(value.R) == "number" end,
