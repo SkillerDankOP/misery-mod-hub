@@ -122,7 +122,13 @@ local function readWorld()
         if not slot then return nil end
     else
         local system = instance("BP_SaveSystem_C")
-        if not system or try(function() return system.FirstLoadDone end) ~= true then return nil end
+        if not system then return nil end
+        if try(function() return system.FirstLoadDone end) ~= true then
+            -- WHY: a new game loads no save, so FirstLoadDone stays false until the player saves and reloads.
+            local game = instance("BP_SGKGameInstance_C")
+            local fresh = game and try(function() return game.LoadSaveGame end) == false
+            if not fresh or try(function() return system.Loading end) ~= false then return nil end
+        end
         slot = try(function() return system.SlotName:ToString() end)
         slot = (slot and slot ~= "") and slot or "default"
     end

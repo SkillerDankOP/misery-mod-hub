@@ -214,7 +214,12 @@ function Modal.open(hud, spec)
     end
     local ui = state.ui
     if not ui then return false end
-    state.spec, state.edges = spec, {}
+    state.spec = spec
+    -- WHY: a modal opened from onConfirm reuses Yes/No while the mouse is still down; seeding stops that press confirming it too.
+    state.edges = {}
+    for key, button in pairs({ confirm = ui.map.YesButton, cancel = ui.map.NoButton }) do
+        state.edges[key] = valid(button) and try(function() return button:IsPressed() end) == true
+    end
     MiseryUI.setText(ui.map.WarningTitleText, spec.title or "")
     MiseryUI.setText(ui.map.WarningDescriptionText, spec.text or "")
     pcall(function() ui.map.WarningDescriptionText:SetAutoWrapText(true) end)

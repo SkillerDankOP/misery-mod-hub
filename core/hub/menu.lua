@@ -853,7 +853,8 @@ local function addProfiles(template)
     end
     put(addRow, template, picker)
     local save = buttonAccessor(T("Save current mods to this set"), T("Save"), nil)
-    save.press = function(row)
+    save.display = function() return state.profileSaved == state.profileSlot and T("Saved") or T("Save") end
+    save.press = function()
         local profile = { on = {}, off = {} }
         for _, record in ipairs(Loader.list()) do
             if record.status ~= "external" then
@@ -864,7 +865,7 @@ local function addProfiles(template)
         local all = readProfiles()
         all[state.profileSlot] = profile
         writeProfiles(all)
-        MiseryUI.setText(row.text, T("Saved"))
+        state.profileSaved = state.profileSlot
         navigate("list", "keep")
     end
     put(addRow, template, save)
@@ -1210,7 +1211,7 @@ local function openPage()
         end
     end
     state.view, state.scroll, state.scrolls, state.refill = "list", "start", {}, false
-    state.queryText, state.queryKey, state.shownView = "", "", nil
+    state.queryText, state.queryKey, state.shownView, state.profileSaved = "", "", nil, nil
     render()
     state.page:SetVisibility(SELF_HIT_TEST_INVISIBLE)
     state.open = true

@@ -1,5 +1,5 @@
 ![](media/banner-9c0fdcf10d.png)
-![](media/badges-en-dc30a58499.png)
+![](media/badges-en-5d4922b062.png)
 
 The loader, mod manager and settings menu for MISERY mods. Install it once; every Hub mod you subscribe to loads and updates through the Workshop from then on.
 
@@ -48,14 +48,14 @@ The loader, mod manager and settings menu for MISERY mods. Install it once; ever
 A Hub mod is a folder with a **misery-mod.lua** manifest and Lua scripts. Each mod gets a **Hub** table: settings on the Mods page (including rebindable keys and buttons), translations, data files, logging, dependencies, a hot reload key for local testing, and the UI kit these mods use to copy the game's own widgets and show game-style dialogs. Start with the [modding guide](docs/modding.md) and the HelloHub example in the source repo; NewMod.cmd next to it copies the example under your own id. Coming from the Mods Framework? The [porting guide](docs/porting.md) walks through the move.
 
 ## Trouble?
-Last checked in game on 2026-11-30 with game build 26823796 and Hub 1.10.0. The [troubleshooting guide](docs/troubleshooting.md) covers a missing Mods button, antivirus, game updates and resets.
+Last checked in game on 2026-12-02 with game build 26823796 and Hub 1.10.1. The [troubleshooting guide](docs/troubleshooting.md) covers a missing Mods button, antivirus, game updates and resets.
 
 ## Source and issues
 [github.com/SkillerDankOP/misery-mod-hub](https://github.com/SkillerDankOP/misery-mod-hub)
 
 ## Notes
 - No mod runs twice: if Mods Framework, MISERY UE4SS or a copy in ue4ss\Mods already runs it, the Hub leaves it alone.
-- Settings and mod data live in %LOCALAPPDATA%\MISERY\Saved\MiseryMods.*
+- Settings and mod data live in files named MiseryMods.* in %LOCALAPPDATA%\MISERY\Saved
 - The Workshop item ships the official UE4SS 4.0.0 release by the RE-UE4SS team, under its MIT license (UE4SS-LICENSE.txt).
 
 ## Repository layout
