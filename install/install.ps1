@@ -46,6 +46,34 @@ function Find-OverrideUe4ss([string]$win64) {
     return $null
 }
 
+function Get-Ue4ssSource {
+    $bundled = Join-Path $payload 'ue4ss'
+    if (Test-Path -LiteralPath $bundled) { return $bundled }
+    $pin = Get-Content -LiteralPath (Join-Path $payload 'ue4ss.json') -Raw | ConvertFrom-Json
+    $folder = Join-Path $env:TEMP "MiseryModHub-ue4ss-$($pin.sha256.Substring(0, 12))"
+    $archive = "$folder.zip"
+    Write-Host "Downloading UE4SS from $($pin.url)"
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    (New-Object Net.WebClient).DownloadFile($pin.url, $archive)
+    $stream = [IO.File]::OpenRead($archive)
+    try { $digest = -join ([Security.Cryptography.SHA256]::Create().ComputeHash($stream) | ForEach-Object { $_.ToString('x2') }) } finally { $stream.Dispose() }
+    if ($digest -ne $pin.sha256) {
+        Remove-Item -LiteralPath $archive -Force
+        throw "UE4SS download does not match its checksum ($digest); try again later or install UE4SS 4.0.0 yourself"
+    }
+    if (Test-Path -LiteralPath $folder) { Remove-Item -LiteralPath $folder -Recurse -Force }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::ExtractToDirectory($archive, $folder)
+    Remove-Item -LiteralPath $archive -Force
+    $ini = Join-Path $folder 'ue4ss\UE4SS-settings.ini'
+    $text = [IO.File]::ReadAllText($ini)
+    foreach ($setting in $pin.settings.PSObject.Properties) {
+        $text = [regex]::Replace($text, "(?m)^$([regex]::Escape($setting.Name))[ \t]*=[^\r\n]*", "$($setting.Name) = $($setting.Value)")
+    }
+    [IO.File]::WriteAllText($ini, $text)
+    return $folder
+}
+
 function Invoke-Install {
     $game = Find-Game
     $win64 = Join-Path $game 'MISERY\Binaries\Win64'
@@ -92,7 +120,7 @@ function Invoke-Install {
     } elseif ($external) {
         Write-Host "UE4SS from $external is in use (for example MISERY UE4SS); keeping it and adding the Hub next to it."
     } else {
-        $source = Join-Path $payload 'ue4ss'
+        $source = Get-Ue4ssSource
         $copied = @()
         foreach ($file in Get-ChildItem -LiteralPath $source -Recurse -File) {
             $relative = $file.FullName.Substring($source.Length + 1)

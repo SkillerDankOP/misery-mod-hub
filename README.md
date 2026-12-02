@@ -1,5 +1,5 @@
 ![](media/banner-9c0fdcf10d.png)
-![](media/badges-en-5d4922b062.png)
+![](media/badges-en-90bed15275.png)
 
 The loader, mod manager and settings menu for MISERY mods. Install it once; every Hub mod you subscribe to loads and updates through the Workshop from then on.
 
