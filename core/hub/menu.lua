@@ -814,7 +814,7 @@ local PROFILE_FILE, PROFILE_SLOTS = "hub.profiles.txt", { 1, 2, 3 }
 
 local function readProfiles()
     local profiles = {}
-    local text = Settings.readFile(Settings.dataPath(PROFILE_FILE)) or ""
+    local text = Settings.readStored(Settings.dataPath(PROFILE_FILE)) or ""
     for slot, kind, list in text:gmatch("(%d+)%s+(%a+)=([^\r\n]*)") do
         local profile = profiles[tonumber(slot)] or { on = {}, off = {} }
         profiles[tonumber(slot)] = profile
@@ -834,7 +834,7 @@ local function writeProfiles(profiles)
             lines[#lines + 1] = slot .. " off=" .. table.concat(profile.off, ",")
         end
     end
-    Settings.writeFile(Settings.dataPath(PROFILE_FILE), table.concat(lines, "\n") .. "\n")
+    return Settings.writeFile(Settings.dataPath(PROFILE_FILE), table.concat(lines, "\n") .. "\n")
 end
 
 local function addProfiles(template)
@@ -864,8 +864,7 @@ local function addProfiles(template)
         end
         local all = readProfiles()
         all[state.profileSlot] = profile
-        writeProfiles(all)
-        state.profileSaved = state.profileSlot
+        state.profileSaved = writeProfiles(all) and state.profileSlot or nil
         navigate("list", "keep")
     end
     put(addRow, template, save)
@@ -1092,6 +1091,11 @@ local function showSearch()
     if state.view == "list" and state.shownView ~= "list" then pcall(function() box:SetText(FText(state.queryText)) end) end
 end
 
+local function templateAlive()
+    local template = state.template
+    return template ~= nil and valid(template.row) and valid(template.label) and valid(template.selectorBox)
+end
+
 local function render()
     local scroll = state.scroll
     if scroll == "keep" then scroll = scrollOffset() end
@@ -1202,6 +1206,10 @@ local function settlePendingRestore()
 end
 
 local function openPage()
+    if valid(state.page) and not templateAlive() then
+        pcall(function() state.page:SetVisibility(COLLAPSED) end)
+        state.page = nil
+    end
     if not valid(state.page) and not buildPage() then log("page build failed"); return end
     state.hidden = {}
     for _, page in ipairs(centerPages()) do
@@ -1221,6 +1229,7 @@ local function registerHook()
     if state.hookRegistered then return end
     local ok, problem = pcall(function()
         RegisterHook(MENU_BUTTON_CLICK, function(context)
+            if not valid(state.known) then return end
             local clicked = context:get()
             local key = valid(clicked) and clicked:GetAddress() or nil
             local entry = key and state.rowButtons[key]
@@ -1263,7 +1272,7 @@ end
 local function pollRows()
     if state.refill then
         state.refill = false
-        render()
+        if templateAlive() then render() else closePage(false) end
         return
     end
     if state.build then stepBuild() end
@@ -1298,22 +1307,28 @@ local function pollRows()
     end
 end
 
+local function forgetMenu()
+    state.menu, state.known, state.menuAddress = nil, nil, nil
+    state.button, state.buttonAddress, state.page, state.rowsBox, state.open, state.refill = nil, nil, nil, nil, false, false
+    state.rows, state.rowButtons, state.retired, state.pendingScroll, state.build = {}, {}, {}, nil, nil
+    state.search, state.searchPinned, state.shownView, state.template, state.canvas = nil, false, nil, nil, nil
+end
+
 local function update()
     state.frame = state.frame + 1
     if valid(state.menu) and not state.open and state.frame % 30 == 0 and try(function() return state.menu:IsInViewport() end) ~= true then
         state.menu = nil
     end
     if not valid(state.menu) then
+        if state.menuAddress and not valid(state.known) then forgetMenu() end
         state.scanTick = state.scanTick + 1
         if state.scanTick % 30 ~= 0 then return end
         local menu = findMenu()
         if not menu then return end
         state.menu = menu
         if address(menu) ~= state.menuAddress then
-            state.menuAddress = address(menu)
-            state.button, state.buttonAddress, state.page, state.rowsBox, state.open, state.refill = nil, nil, nil, nil, false, false
-            state.rows, state.rowButtons, state.retired, state.pendingScroll, state.build = {}, {}, {}, nil, nil
-            state.search, state.searchPinned, state.shownView = nil, false, nil
+            forgetMenu()
+            state.menu, state.known, state.menuAddress = menu, menu, address(menu)
         end
     end
     settlePendingRestore()

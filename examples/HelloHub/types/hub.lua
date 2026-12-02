@@ -314,6 +314,15 @@ function Hub.log(message) end
 ---@return string path Full path in %LOCALAPPDATA%\MISERY\Saved for this mod's own file.
 function Hub.dataPath(name) end
 
+---@param name string
+---@return string? text This mod's data file, or nil when it does not exist; API level 10.
+function Hub.readData(name) end
+
+---@param name string
+---@param text string
+---@return boolean ok Written to a temporary file, then swapped in, so a crash never leaves half a file; API level 10.
+function Hub.writeData(name, text) end
+
 ---@param folder string Hub subfolder the player fills, such as "fonts".
 ---@param extensions string[]?
 ---@return HubPlayerFile[]

@@ -8,6 +8,7 @@ local records, byId, disabled = {}, {}, nil
 local DISABLED_FILE = "hub.disabled.txt"
 local LOADING_FILE, STRIKES_FILE, STRIKE_LIMIT = "hub.loading.txt", "hub.crashes.txt", 2
 local SAFE_MODE_TEXT = "switched off after crashing the game while loading twice in a row; turn it on to try again"
+local STOPPED_TEXT, FAILURE_LIMIT = "part of this mod stopped after repeated errors; restart the game to try again, and see the mod log", 20
 
 local function log(message) print("[MiseryModHub] " .. message .. "\n") end
 
@@ -214,7 +215,7 @@ end
 local function loadDisabled()
     if disabled then return disabled end
     disabled = {}
-    for line in (Settings.readFile(Settings.dataPath(DISABLED_FILE)) or ""):gmatch("[^\r\n]+") do
+    for line in (Settings.readStored(Settings.dataPath(DISABLED_FILE)) or ""):gmatch("[^\r\n]+") do
         if line:match("^[%w_]+$") then disabled[line] = true end
     end
     return disabled
@@ -326,6 +327,25 @@ local TRACKED = {
     "RegisterConsoleCommandGlobalHandler", "RegisterProcessConsoleExecPostHook", "RegisterCustomEvent",
 }
 
+local function breaker(record, life, name, guarded)
+    local failures, stopped = 0, false
+    return function(...)
+        if not life.alive or stopped then return true end
+        local results = table.pack(pcall(guarded, ...))
+        if results[1] then
+            failures = 0
+            return table.unpack(results, 2, results.n)
+        end
+        failures = failures + 1
+        if failures >= FAILURE_LIMIT then
+            stopped = true
+            record.problem = T(STOPPED_TEXT)
+            log(string.format("%s: stopped a %s callback after %d errors in a row", record.id, name, failures))
+        end
+        error(results[2], 0)
+    end
+end
+
 local function track(record, env)
     local life = { alive = true, hooks = {}, actions = {}, cleanups = {} }
     record.life = life
@@ -337,11 +357,7 @@ local function track(record, env)
                 for index = 1, arguments.n do
                     local callback = arguments[index]
                     if type(callback) == "function" then
-                        local guarded = Logbook.guard(record.id, callback)
-                        arguments[index] = function(...)
-                            if not life.alive then return true end
-                            return guarded(...)
-                        end
+                        arguments[index] = breaker(record, life, name, Logbook.guard(record.id, callback))
                     end
                 end
                 local results = table.pack(original(table.unpack(arguments, 1, arguments.n)))

@@ -34,12 +34,20 @@ function Settings.readFile(path)
     return text
 end
 
+function Settings.readStored(path)
+    return Settings.readFile(path) or Settings.readFile(path .. ".tmp")
+end
+
 function Settings.writeFile(path, text)
     local temporary = path .. ".tmp"
     local file = io.open(temporary, "w")
     if not file then return false end
-    file:write(text)
-    file:close()
+    local written = file:write(text)
+    local closed = file:close()
+    if not written or not closed then
+        os.remove(temporary)
+        return false
+    end
     os.remove(path)
     return os.rename(temporary, path) ~= nil
 end
@@ -94,7 +102,7 @@ function Settings.serialize(values)
 end
 
 function Settings.readAll()
-    return Settings.parse(Settings.readFile(Settings.settingsPath))
+    return Settings.parse(Settings.readStored(Settings.settingsPath))
 end
 
 function Settings.writeAll(values)
@@ -270,7 +278,7 @@ function Settings.registered()
 end
 
 function Settings.poll()
-    local text = Settings.readFile(Settings.settingsPath)
+    local text = Settings.readStored(Settings.settingsPath)
     if text == lastText then return end
     lastText = text
     local all = Settings.parse(text)

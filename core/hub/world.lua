@@ -3,7 +3,7 @@ local MiseryUI = require("MiseryUI")
 local World = {}
 local valid, try = MiseryUI.valid, MiseryUI.try
 
-local SLOT_NAME = 24
+local SLOT_NAME, MISS_SECONDS = 24, 1
 local cache = {}
 
 local function isInstance(object)
@@ -17,6 +17,8 @@ end
 
 function World.player()
     if valid(cache.player) then return cache.player end
+    if os.clock() - (cache.missedAt or -100) < MISS_SECONDS then return nil end
+    cache.missedAt = os.clock()
     for _, inventory in ipairs(FindAllOf("BP_PlayerInventory_C") or {}) do
         local owner = isInstance(inventory) and try(function() return inventory:GetOwner() end)
         if valid(owner) and try(function() return owner:IsLocalController() end) == true then

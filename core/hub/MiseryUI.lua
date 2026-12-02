@@ -42,6 +42,7 @@ end
 
 function MiseryUI.children(widget)
     local list = {}
+    if not valid(widget) then return list end
     local count = try(function() return widget:GetChildrenCount() end)
     if type(count) == "number" then
         for index = 0, count - 1 do
@@ -53,6 +54,7 @@ function MiseryUI.children(widget)
 end
 
 local function treeRoot(userWidget)
+    if not valid(userWidget) then return nil end
     local tree = try(function() return userWidget.WidgetTree end)
     local root = valid(tree) and try(function() return tree.RootWidget end)
     if valid(root) then return root end
@@ -270,6 +272,7 @@ function MiseryUI.copySlot(slot, source)
 end
 
 function MiseryUI.copyStyle(target, source)
+    if not valid(target) or not valid(source) then return end
     local copy = COPY[className(source)]
     if copy then copy(target, source) end
     copyCommon(target, source)
@@ -278,6 +281,7 @@ end
 function MiseryUI.clone(source, outer, options, map)
     options = options or {}
     map = map or {}
+    if not valid(source) then return nil, map end
     local kind = className(source)
     local name = nameOf(source)
     if options.skip and options.skip(source, name, kind) then return nil, map end

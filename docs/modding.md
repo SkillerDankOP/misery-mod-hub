@@ -45,6 +45,7 @@ The manifest runs in an empty sandbox, so keep it to plain values.
 | Hub.mod | A copy of your manifest. |
 | Hub.log(message) | Writes *[<your id>] message* to UE4SS.log and the Mod log. |
 | Hub.dataPath(name) | Full path for your own file: %LOCALAPPDATA%\MISERY\Saved\MiseryMods.<id>.<name>. Survives updates and reinstalls. |
+| Hub.readData(name), Hub.writeData(name, text) | Read and write that file; writes go to a temporary file first, so a crash never leaves half a file (API level 10). |
 | Hub.userFiles(folder, extensions) | Files the player put in ue4ss\Mods\MiseryModHub\<folder>, as a list of {name, path}; extensions such as {"ttf"} filter them. Read-only; API level 3. |
 | Hub.settings(schema) | Adds your section to the Mods page and returns a settings handle. |
 | Hub.onUnload(fn) | Runs fn before a hot reload; remove widgets and components your mod created. |

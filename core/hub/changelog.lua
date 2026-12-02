@@ -46,13 +46,9 @@ end
 local function loadSeen()
     if seen then return seen end
     seen = {}
-    local file = io.open(Settings.dataPath(SEEN_FILE), "r")
-    if file then
-        for line in file:lines() do
-            local id, version = line:match("^([%w_]+)=([%d.]+)")
-            if id then seen[id] = version end
-        end
-        file:close()
+    for line in (Settings.readStored(Settings.dataPath(SEEN_FILE)) or ""):gmatch("[^\r\n]+") do
+        local id, version = line:match("^([%w_]+)=([%d.]+)")
+        if id then seen[id] = version end
     end
     return seen
 end

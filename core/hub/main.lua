@@ -2,7 +2,7 @@ local context = ...
 
 pcall(os.setlocale, ".UTF8", "ctype")
 
-local HUB_API = 9
+local HUB_API = 10
 local RESCAN_SECONDS, RESCAN_LIMIT, UPDATE_CHECK_SECONDS = 15, 8, 120
 
 local function log(message) print("[MiseryModHub] " .. message .. "\n") end
@@ -55,6 +55,8 @@ local function makeApi(record)
     }
     function api.log(message) print("[" .. record.id .. "] " .. tostring(message) .. "\n") end
     function api.dataPath(name) return Settings.dataPath(record.id .. "." .. name) end
+    function api.readData(name) return Settings.readStored(api.dataPath(name)) end
+    function api.writeData(name, text) return Settings.writeFile(api.dataPath(name), text) end
     function api.userFiles(folder, extensions) return Loader.homeFiles(context.home, folder, extensions) end
     api.language = Lang.code
     api.translate = Lang.translate

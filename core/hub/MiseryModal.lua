@@ -54,7 +54,7 @@ local function overlayButton(outer, content, styleSource)
 end
 
 local function option(outer, template, fallbackText, label)
-    if template then
+    if valid(template) then
         local root, map = MiseryUI.clone(template, outer)
         if valid(root) then
             for _, block in pairs({ map.TextBlock_86, map.TextBlock }) do MiseryUI.setText(block, label) end
@@ -175,7 +175,7 @@ local function showValue()
     local label = spec.format and spec.format(state.value) or tostring(state.value)
     MiseryUI.setText(ui.map.WarningSubtitleText, label)
     for _, preset in ipairs(ui.presets) do
-        local active = preset.value == state.value or try(function() return preset.button:IsHovered() end) == true
+        local active = preset.value == state.value or (valid(preset.button) and try(function() return preset.button:IsHovered() end) == true)
         if valid(preset.selected) then pcall(function() preset.selected:SetVisibility(active and VISIBLE or COLLAPSED) end) end
         if valid(preset.text) then pcall(function() preset.text:SetRenderOpacity(active and 1.0 or 0.6) end) end
     end
@@ -185,7 +185,7 @@ local function showChoice()
     local ui, spec = state.ui, state.spec
     if spec.format then MiseryUI.setText(ui.map.WarningSubtitleText, spec.format(state.value)) end
     for _, choice in ipairs(ui.choices) do
-        local active = choice.value == state.value or try(function() return choice.button:IsHovered() end) == true
+        local active = choice.value == state.value or (valid(choice.button) and try(function() return choice.button:IsHovered() end) == true)
         if valid(choice.selected) then pcall(function() choice.selected:SetVisibility(active and VISIBLE or COLLAPSED) end) end
         if valid(choice.text) then pcall(function() choice.text:SetRenderOpacity(active and 1.0 or 0.6) end) end
     end
@@ -226,6 +226,7 @@ function Modal.open(hud, spec)
     MiseryUI.setText(ui.map.WarningSubtitleText, spec.subtitle or "")
     MiseryUI.setText(ui.map.TextBlock_260, spec.confirm or "Yes")
     MiseryUI.setText(ui.map.TextBlock_2, spec.cancel or "No")
+    if not valid(ui.optionSource) then ui.optionSource = optionTemplate(hud) end
     MiseryUI.clear(ui.presetRow)
     ui.presets = {}
     local range = spec.range

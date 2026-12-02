@@ -118,6 +118,7 @@ Lang.hub = Lang.translate({
         ["%s downloaded; restart the game to use it"] = "Загружена версия %s; перезапустите игру",
         ["MISERY Mod Hub %s downloaded; restart the game to use it"] = "Загружен MISERY Mod Hub %s; перезапустите игру",
         ["switched off after crashing the game while loading twice in a row; turn it on to try again"] = "отключён: дважды подряд игра вылетала при его загрузке; включите, чтобы попробовать снова",
+        ["part of this mod stopped after repeated errors; restart the game to try again, and see the mod log"] = "часть мода остановлена после повторяющихся ошибок; перезапустите игру и посмотрите журнал мода",
         ["needs %s, Workshop item %s"] = "нужен %s, предмет Мастерской %s",
         ["needs %s"] = "нужен %s",
         ["needs MISERY Mod Hub %s or newer"] = "нужен MISERY Mod Hub %s или новее",
