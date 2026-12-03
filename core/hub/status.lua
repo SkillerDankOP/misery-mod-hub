@@ -1,0 +1,183 @@
+local MiseryUI = require("MiseryUI")
+local Loader = require("loader")
+local Settings = require("settings")
+local World = require("world")
+local T = require("lang").hub
+
+local Status = {}
+local valid, try = MiseryUI.valid, MiseryUI.try
+
+local POLL_SECONDS, TEXT_SCALE, MIN_SIZE, MAX_SIZE = 1, 0.6, 15, 20
+local QUIET = { SpecifiedColor = { R = 0.72, G = 0.69, B = 0.62, A = 0.8 }, ColorUseRule = 0 }
+local WARN = { SpecifiedColor = { R = 0.92, G = 0.65, B = 0.35, A = 1 }, ColorUseRule = 0 }
+local PLACES = {
+    pause = {
+        class = "BP_InGameMenu_C",
+        anchors = { Minimum = { X = 0, Y = 0.315 }, Maximum = { X = 0.28, Y = 0.315 } },
+        offsets = { Left = 30, Top = 0, Right = 30, Bottom = 48 }, alignment = { X = 0, Y = 0.5 }, justify = 1,
+    },
+    main = {
+        class = "BP_MainMenu_C", page = "BP_StartMenu",
+        anchors = { Minimum = { X = 0, Y = 1 }, Maximum = { X = 0, Y = 1 } },
+        offsets = { Left = 28, Top = -20, Right = 900, Bottom = 48 }, alignment = { X = 0, Y = 1 }, justify = 0,
+    },
+}
+
+local state = { context = nil, polledAt = -100, shown = {}, verified = nil, running = nil, checked = false }
+
+local function readBuilds()
+    if state.checked then return end
+    state.checked = true
+    local core = state.context and state.context.core
+    state.verified = core and (Settings.readFile(core .. "\\verified.txt") or ""):match("(%d+)")
+    local ok, directories = pcall(IterateGameDirectories)
+    local game = ok and directories and directories.Game
+    local root = type(game) == "table" and Loader.normalize(game.__absolute_path or "") or ""
+    local steamapps = root:match("^(.*)\\common\\[^\\]+\\[^\\]+$")
+    local manifest = steamapps and Settings.readFile(steamapps .. "\\appmanifest_2119830.acf")
+    state.running = manifest and manifest:match('"buildid"%s+"(%d+)"')
+end
+
+function Status.installOutdated()
+    if state.outdated == nil then
+        local context = state.context or {}
+        local shipped = context.core and Settings.readFile(context.core .. "\\install\\payload\\bootstrap\\main.lua")
+        local installed = context.home and Settings.readFile(context.home .. "\\Scripts\\main.lua")
+        local function starter(text) return tonumber(text:match("local STARTER%s*=%s*(%d+)")) or 1 end
+        state.outdated = shipped ~= nil and installed ~= nil and starter(shipped) > starter(installed)
+    end
+    return state.outdated
+end
+
+function Status.gameUpdated()
+    readBuilds()
+    return state.verified ~= nil and state.running ~= nil and state.verified ~= state.running
+end
+
+function Status.lines()
+    local loaded, problems = 0, 0
+    for _, record in ipairs(Loader.list()) do
+        if record.status == "loaded" then loaded = loaded + 1 end
+        if record.status == "error" or (record.problem and record.status ~= "external") then problems = problems + 1 end
+    end
+    local first = string.format("MISERY Mod Hub %s | %s", Loader.hubVersion or "?", T("Mods: %d", loaded))
+    local second
+    if Loader.hubUpdate then
+        second = T("MISERY Mod Hub %s downloaded; restart the game to use it", Loader.hubUpdate)
+    elseif Status.installOutdated() then
+        second = T("Run Install.cmd again to finish updating the Hub")
+    elseif problems > 0 then
+        second = T("Mods needing attention: %d; see Settings, Mods", problems)
+    elseif Status.gameUpdated() then
+        second = T("Game updated since these mods were last checked")
+    end
+    return first, second
+end
+
+local function gameFont(block)
+    local font = MiseryUI.structValue(block, "Font", "font")
+    local family = font and try(function() return font.FontObject:GetFullName() end) or ""
+    return family ~= "" and not family:find("Roboto", 1, true) and not family:find("/Engine/", 1, true)
+end
+
+local BUTTONS = { BP_MenuButton_C = true, BP_WidgetToggleButton_C = true }
+
+local function firstText(root)
+    local pending, visited, fallback = { root }, 0, nil
+    while #pending > 0 and visited < 600 do
+        local widget = table.remove(pending, 1)
+        visited = visited + 1
+        local kind = MiseryUI.className(widget)
+        if BUTTONS[kind] then
+            local label = try(function() return widget.Text end)
+            if valid(label) and gameFont(label) then return label end
+        end
+        if not fallback and kind == "TextBlock" and gameFont(widget) then fallback = widget end
+        local nested = MiseryUI.treeRoot(widget)
+        if nested then pending[#pending + 1] = nested end
+        for _, child in ipairs(MiseryUI.children(widget)) do pending[#pending + 1] = child end
+    end
+    return fallback
+end
+
+local function build(menu, place)
+    local root = MiseryUI.treeRoot(menu)
+    if MiseryUI.className(root) ~= "CanvasPanel" then return nil end
+    local block = MiseryUI.make(menu, "TextBlock")
+    if not valid(block) then return nil end
+    local source = firstText(root)
+    local font = valid(source) and MiseryUI.structValue(source, "Font", "font")
+    if font then
+        pcall(function() block:SetFont(font) end)
+        local own = MiseryUI.structValue(block, "Font", "font")
+        if own then
+            pcall(function() own.Size = math.min(MAX_SIZE, math.max(MIN_SIZE, math.floor(own.Size * TEXT_SCALE))) end)
+            pcall(function() own.LetterSpacing = 0 end)
+            pcall(function() block:SetFont(own) end)
+        end
+    end
+    pcall(function() block:SetJustification(place.justify) end)
+    pcall(function() block:SetAutoWrapText(true) end)
+    local slot = try(function() return root:AddChildToCanvas(block) end)
+    if not valid(slot) then return nil end
+    pcall(function() slot:SetAnchors(place.anchors) end)
+    pcall(function() slot:SetOffsets(place.offsets) end)
+    pcall(function() slot:SetAlignment(place.alignment) end)
+    pcall(function() slot:SetZOrder(100) end)
+    pcall(function() block:SetVisibility(3) end)
+    return { block = block, menu = menu, place = place, text = nil }
+end
+
+local function refresh(entry)
+    local first, second = Status.lines()
+    local text = second and (first .. "\n" .. second) or first
+    if entry.text == text then return end
+    entry.text = text
+    MiseryUI.setText(entry.block, text)
+    pcall(function() entry.block:SetColorAndOpacity(second and WARN or QUIET) end)
+end
+
+local function visibleMenu(class)
+    for _, menu in ipairs(FindAllOf(class) or {}) do
+        local live = valid(menu) and not (try(function() return menu:GetFullName() end) or "Default__"):find("Default__", 1, true)
+        if live and try(function() return menu:IsInViewport() end) == true then return menu end
+    end
+end
+
+local function showOnPage(entry)
+    local page = entry.place.page and try(function() return entry.menu[entry.place.page] end)
+    local shown = not entry.place.page or (valid(page) and try(function() return page:IsVisible() end) == true)
+    if entry.shown ~= shown then
+        entry.shown = shown
+        pcall(function() entry.block:SetVisibility(shown and 3 or 1) end)
+    end
+end
+
+function Status.poll()
+    for _, entry in pairs(state.shown) do
+        if valid(entry.menu) and valid(entry.block) then showOnPage(entry) end
+    end
+    if os.clock() - state.polledAt < POLL_SECONDS then return end
+    state.polledAt = os.clock()
+    for key, entry in pairs(state.shown) do
+        if not valid(entry.menu) or not valid(entry.block) then state.shown[key] = nil end
+    end
+    local place = World.player() and PLACES.pause or PLACES.main
+    local menu = visibleMenu(place.class)
+    if not menu then return end
+    local key = menu:GetAddress()
+    local entry = state.shown[key]
+    if not entry then
+        entry = build(menu, place)
+        if not entry then return end
+        state.shown[key] = entry
+    end
+    refresh(entry)
+end
+
+function Status.start(context)
+    state.context = context
+    LoopInGameThreadWithDelay(250, function() pcall(Status.poll) end)
+end
+
+return Status

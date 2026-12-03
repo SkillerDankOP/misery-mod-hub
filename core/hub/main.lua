@@ -197,6 +197,7 @@ Loader.loadPending(makeApi)
 
 coreEnv.Hub = { version = HUB_VERSION, settings = Settings, loader = Loader, ui = MiseryUI, report = Report }
 coreRequire("menu")
+coreRequire("status").start(context)
 Keys.start(Settings.dispatchKey)
 
 local rescans = 0

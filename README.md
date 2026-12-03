@@ -1,5 +1,5 @@
 ![](media/banner-9c0fdcf10d.png)
-![](media/badges-en-b1ca226197.png)
+![](media/badges-en-c1053c931f.png)
 
 The loader, mod manager and settings menu for MISERY mods. Install it once; every Hub mod you subscribe to loads and updates through the Workshop from then on.
 
@@ -29,7 +29,8 @@ The loader, mod manager and settings menu for MISERY mods. Install it once; ever
 ## Features
 - **Loader**: loads every subscribed Hub mod in dependency order, including mods that finish downloading after the game starts.
 - **Other mod formats**: Mods Framework and plain UE4SS mods get a switch, the mod log and safe mode. The installer keeps MISERY UE4SS and adds the Hub next to it.
-- **Mod manager**: Settings, then Mods, lists each mod with its version and status. Switch mods on or off; the change applies after a restart.
+- **Mod manager**: Settings, then Mods, in the main menu or the pause menu, lists each mod with its version and status. Switch mods on or off; the change applies after a restart.
+- **Status line**: the main and pause menus show the Hub version and anything that needs you, such as a stopped mod or a pending Install.cmd.
 - **Settings**: every mod's options on one page, built from the game's own menu widgets. Changes apply within a second.
 - **Self-updating**: the Hub loads its own code from this item, so Workshop updates arrive without reinstalling. When Steam downloads an update mid-game, the Mods button says so.
 - **Safe mode**: a mod that crashes the game while loading twice in a row is switched off, with a note on the Mods page.
@@ -48,7 +49,7 @@ The loader, mod manager and settings menu for MISERY mods. Install it once; ever
 A Hub mod is a folder with a **misery-mod.lua** manifest and Lua scripts. Each mod gets a **Hub** table: settings on the Mods page (including rebindable keys and buttons), translations, data files, logging, dependencies, a hot reload key for local testing, and the UI kit these mods use to copy the game's own widgets and show game-style dialogs. Start with the [modding guide](docs/modding.md) and the HelloHub example in the source repo; NewMod.cmd next to it copies the example under your own id. Coming from the Mods Framework? The [porting guide](docs/porting.md) walks through the move.
 
 ## Trouble?
-Last checked in game on 2026-12-02 with game build 26823796 and Hub 1.11.0. The [troubleshooting guide](docs/troubleshooting.md) covers a missing Mods button, antivirus, game updates and resets.
+Last checked in game on 2026-12-03 with game build 26823796 and Hub 1.12.0. The [troubleshooting guide](docs/troubleshooting.md) covers a missing Mods button, antivirus, game updates and resets.
 
 ## Source and issues
 [github.com/SkillerDankOP/misery-mod-hub](https://github.com/SkillerDankOP/misery-mod-hub)

@@ -1,5 +1,13 @@
 local function log(message) print("[MiseryModHub] " .. message .. "\n") end
 
+-- WHY: the Hub's status line asks players to rerun Install.cmd only when this number grows; raise it when installed copies must be replaced.
+local STARTER = 1
+
+if type(LoopInGameThreadWithDelay) ~= "function" then
+    log("ERROR this UE4SS is older than 4.0.0, which MISERY Mod Hub needs; run Install.cmd again to upgrade it (starter " .. STARTER .. ")")
+    return
+end
+
 pcall(os.setlocale, ".UTF8", "ctype")
 
 local source = debug.getinfo(1, "S").source:gsub("^@", ""):gsub("/", "\\")

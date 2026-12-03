@@ -46,6 +46,15 @@ function Find-OverrideUe4ss([string]$win64) {
     return $null
 }
 
+function Get-Ue4ssVersion([string]$folder) {
+    $log = Join-Path $folder 'UE4SS.log'
+    if (-not (Test-Path -LiteralPath $log -PathType Leaf)) { return $null }
+    foreach ($line in (Get-Content -LiteralPath $log -TotalCount 20)) {
+        if ($line -match 'UE4SS - v(\d+)\.(\d+)\.(\d+)') { return [version]"$($Matches[1]).$($Matches[2]).$($Matches[3])" }
+    }
+    return $null
+}
+
 function Get-Ue4ssSource {
     $bundled = Join-Path $payload 'ue4ss'
     if (Test-Path -LiteralPath $bundled) { return $bundled }
@@ -115,9 +124,26 @@ function Invoke-Install {
         return
     }
 
-    if (Test-Path -LiteralPath (Join-Path $ue4ss 'UE4SS.dll')) {
+    $running = Get-Ue4ssVersion $ue4ss
+    if ((Test-Path -LiteralPath (Join-Path $ue4ss 'UE4SS.dll')) -and $running -and $running.Major -lt 4) {
+        $source = Get-Ue4ssSource
+        $replaced = 0
+        foreach ($file in Get-ChildItem -LiteralPath $source -Recurse -File) {
+            $relative = $file.FullName.Substring($source.Length + 1)
+            $target = Join-Path $win64 $relative
+            $exists = Test-Path -LiteralPath $target
+            if ($exists -and $relative -like 'ue4ss\Mods\*') { continue }
+            if ($exists -and -not (Test-Path -LiteralPath "$target.pre4")) { Copy-Item -LiteralPath $target -Destination "$target.pre4" }
+            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $target) | Out-Null
+            Copy-Item -LiteralPath $file.FullName -Destination $target -Force
+            $replaced += 1
+        }
+        Write-Host "Upgraded UE4SS $running to 4.0.0 ($replaced files; replaced files kept as *.pre4, your mods in ue4ss\Mods kept)."
+    } elseif (Test-Path -LiteralPath (Join-Path $ue4ss 'UE4SS.dll')) {
         Write-Host 'UE4SS is already installed; keeping it.'
     } elseif ($external) {
+        $outside = Get-Ue4ssVersion $external
+        if ($outside -and $outside.Major -lt 4) { Write-Host "Warning: UE4SS $outside in $external is older than 4.0.0, which MISERY Mod Hub needs; update it there." }
         Write-Host "UE4SS from $external is in use (for example MISERY UE4SS); keeping it and adding the Hub next to it."
     } else {
         $source = Get-Ue4ssSource

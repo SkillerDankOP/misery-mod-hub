@@ -485,9 +485,20 @@ local function labelInset(template)
     return padding and padding.Left or 0
 end
 
+local HOSTS = {
+    { class = "BP_InGameMenu_C", settings = "BP_InGameSettingsMenu", anchor = "BP_MenuButton_Difficulty" },
+    { class = "BP_MainMenu_C", settings = "BP_SettingsMenu", anchor = "BP_WidgetToggleButton_3" },
+}
+
+local function hostSettings()
+    local host = state.host
+    local settings = host and try(function() return state.menu[host.settings] end)
+    if valid(settings) then return settings end
+end
+
 local function menuButtonAnchor()
-    local settings = try(function() return state.menu.BP_InGameSettingsMenu end)
-    local anchor = valid(settings) and try(function() return settings.BP_MenuButton_Difficulty end)
+    local settings = hostSettings()
+    local anchor = settings and try(function() return settings[state.host.anchor] end)
     return valid(anchor) and anchor or nil
 end
 
@@ -522,6 +533,10 @@ local function makeSearchBox(template)
     local hud = playerHud()
     local lock = hud and try(function() return hud.BP_CodeLockPanel end)
     local source = valid(lock) and try(function() return lock.TextBox end)
+    if not valid(source) then
+        local naming = try(function() return state.menu.BP_SingleplayerNewGameMenu end)
+        source = valid(naming) and try(function() return naming.EditableTextBox_SaveName end)
+    end
     if valid(source) then MiseryUI.copyStyle(box, source) end
     local font = MiseryUI.structValue(template.label, "Font", "font")
     if font then
@@ -1137,8 +1152,7 @@ local function buildPage()
 end
 
 local function settingsMenu()
-    local settings = try(function() return state.menu.BP_InGameSettingsMenu end)
-    if valid(settings) then return settings end
+    return hostSettings()
 end
 
 local function buildButton()
@@ -1252,8 +1266,10 @@ local function registerHook()
 end
 
 local function findMenu()
-    for _, menu in ipairs(FindAllOf("BP_InGameMenu_C") or {}) do
-        if isInstance(menu) and try(function() return menu:IsInViewport() end) == true then return menu end
+    for _, host in ipairs(HOSTS) do
+        for _, menu in ipairs(FindAllOf(host.class) or {}) do
+            if isInstance(menu) and try(function() return menu:IsInViewport() end) == true then return menu, host end
+        end
     end
 end
 
@@ -1323,12 +1339,12 @@ local function update()
         if state.menuAddress and not valid(state.known) then forgetMenu() end
         state.scanTick = state.scanTick + 1
         if state.scanTick % 30 ~= 0 then return end
-        local menu = findMenu()
+        local menu, host = findMenu()
         if not menu then return end
-        state.menu = menu
+        state.menu, state.host = menu, host
         if address(menu) ~= state.menuAddress then
             forgetMenu()
-            state.menu, state.known, state.menuAddress = menu, menu, address(menu)
+            state.menu, state.host, state.known, state.menuAddress = menu, host, menu, address(menu)
         end
     end
     settlePendingRestore()
