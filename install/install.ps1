@@ -179,6 +179,10 @@ function Invoke-Install {
     Write-Host "Your own fonts go in $(Join-Path $hub 'fonts')"
     if ($fromWorkshop) {
         Write-Host 'Start the game; subscribed Hub mods load automatically.'
+        if (-not $Launch) {
+            Write-Host 'Optional: to repair the Hub on every start, paste this line into MISERY > Properties > Launch Options in Steam:'
+            Write-Host "`"$(Join-Path $item 'Launch.cmd')`" %command%"
+        }
     } else {
         Write-Host "Unzip Hub mods into $(Join-Path $hub 'mods'), one folder per mod, then start the game."
     }

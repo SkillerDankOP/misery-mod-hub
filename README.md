@@ -1,5 +1,5 @@
 ![](media/banner-9c0fdcf10d.png)
-![](media/badges-en-c1053c931f.png)
+![](media/badges-en-56b942452f.png)
 
 The loader, mod manager and settings menu for MISERY mods. Install it once; every Hub mod you subscribe to loads and updates through the Workshop from then on.
 
@@ -17,12 +17,9 @@ The loader, mod manager and settings menu for MISERY mods. Install it once; ever
 3. Go up two folders to **steamapps**, then open **workshop\content\2119830\3847015797**.
 4. Run **Install.cmd**. It finds the game, adds UE4SS 4.0.0 if you don't have it yet, and adds the Hub.
 
-**No folder browsing:** instead of steps 2 to 4, right-click MISERY in Steam, open Properties, and paste this into Launch Options. The game then installs or repairs the Hub by itself every time it starts:
-```lua
-"..\..\workshop\content\2119830\3847015797\Launch.cmd" %command%
-```
-
 **Uninstall.cmd** in the same folder removes the Hub, and UE4SS too if the installer added it. Clear the launch option first if you set one.
+
+**Linux and Steam Deck (experimental, not yet tested on a Deck):** MISERY runs through Proton there. In Desktop Mode, open the same folder, right-click inside it, choose Open Terminal Here and run **bash Install.sh**. Then paste the launch option it prints into MISERY's Properties in Steam. **bash Uninstall.sh** removes it again.
 
 **Report.cmd** there gathers the logs for a bug report into one file on your Desktop and can upload it for a link.
 
@@ -49,7 +46,7 @@ The loader, mod manager and settings menu for MISERY mods. Install it once; ever
 A Hub mod is a folder with a **misery-mod.lua** manifest and Lua scripts. Each mod gets a **Hub** table: settings on the Mods page (including rebindable keys and buttons), translations, data files, logging, dependencies, a hot reload key for local testing, and the UI kit these mods use to copy the game's own widgets and show game-style dialogs. Start with the [modding guide](docs/modding.md) and the HelloHub example in the source repo; NewMod.cmd next to it copies the example under your own id. Coming from the Mods Framework? The [porting guide](docs/porting.md) walks through the move.
 
 ## Trouble?
-Last checked in game on 2026-12-03 with game build 26823796 and Hub 1.12.0. The [troubleshooting guide](docs/troubleshooting.md) covers a missing Mods button, antivirus, game updates and resets.
+Last checked in game on 2026-12-06 with game build 26823796 and Hub 1.13.0. The [troubleshooting guide](docs/troubleshooting.md) covers a missing Mods button, antivirus, game updates and resets.
 
 ## Source and issues
 [github.com/SkillerDankOP/misery-mod-hub](https://github.com/SkillerDankOP/misery-mod-hub)
@@ -62,7 +59,7 @@ Last checked in game on 2026-12-03 with game build 26823796 and Hub 1.12.0. The 
 ## Repository layout
 - `core/`: the Hub itself, loaded from the Workshop item at every launch.
 - `bootstrap/`: the small UE4SS mod the installer copies to `ue4ss/Mods/MiseryModHub`.
-- `install/`: `Install.cmd`, `Uninstall.cmd` and the PowerShell script they run.
+- `install/`: `Install.cmd`, `Uninstall.cmd` and the PowerShell script they run; `Install.sh`, `Uninstall.sh` and `linux.sh` for Linux and Steam Deck (Proton).
 - `examples/HelloHub/`: a complete small Hub mod to copy from.
 - `examples/NewMod.cmd`: copies HelloHub into the game's local mods folder under a new id and name.
 - `docs/`: the modding and troubleshooting guides.

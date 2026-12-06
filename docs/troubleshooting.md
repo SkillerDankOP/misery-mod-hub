@@ -10,7 +10,7 @@ Most problems come down to the Hub not being installed, a download not finished,
 1. Open UE4SS.log and search for *[MiseryModHub] START*.
 2. No UE4SS.log at all: UE4SS is not installed or not starting. Run **Install.cmd** from the Hub's folder (steps on the Hub page).
 3. The log exists but has no *MiseryModHub* line: run Install.cmd again; it only adds what is missing.
-4. *hub core not found*: you are not subscribed to MISERY Mod Hub, or it is still downloading. Subscribe, wait for Steam to finish, restart the game. With the Nexus Mods download, run its Install.cmd again.
+4. *hub core not found*: you are not subscribed to MISERY Mod Hub, or it is still downloading. Subscribe, wait for Steam to finish, restart the game. With the Nexus Mods download, unzip it into ue4ss\Mods again so MiseryModHub\core is there.
 
 ## Antivirus removed a file
 UE4SS starts through a file called **dwmapi.dll** next to the game's exe, which some antivirus tools flag. The Hub ships the official UE4SS 4.0.0 release unchanged. Restore the file from quarantine, add an exception for the game folder, and run Install.cmd again.
