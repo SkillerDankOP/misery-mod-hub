@@ -9,7 +9,8 @@ local Status = {}
 local valid, try = MiseryUI.valid, MiseryUI.try
 
 local POLL_SECONDS, TEXT_SCALE, MIN_SIZE, MAX_SIZE = 1, 0.6, 15, 20
-local QUIET = { SpecifiedColor = { R = 0.72, G = 0.69, B = 0.62, A = 0.8 }, ColorUseRule = 0 }
+local QUIET = { SpecifiedColor = { R = 0.78, G = 0.75, B = 0.68, A = 0.95 }, ColorUseRule = 0 }
+local SHADOW, SHADOW_OFFSET = { R = 0, G = 0, B = 0, A = 0.9 }, { X = 2, Y = 2 }
 local WARN = { SpecifiedColor = { R = 0.92, G = 0.65, B = 0.35, A = 1 }, ColorUseRule = 0 }
 local PLACES = {
     pause = { class = "BP_InGameMenu_C", page = "BP_InGameStartMenu", flow = true, justify = 1 },
@@ -160,9 +161,12 @@ local function build(menu, place)
         if own then
             pcall(function() own.Size = math.min(MAX_SIZE, math.max(MIN_SIZE, math.floor(own.Size * TEXT_SCALE))) end)
             pcall(function() own.LetterSpacing = 0 end)
+            pcall(function() own.FontMaterial = nil end)
             pcall(function() block:SetFont(own) end)
         end
     end
+    pcall(function() block:SetShadowOffset(SHADOW_OFFSET) end)
+    pcall(function() block:SetShadowColorAndOpacity(SHADOW) end)
     pcall(function() block:SetJustification(place.justify) end)
     pcall(function() block:SetAutoWrapText(true) end)
     if not attach(menu, place, block) then return nil end

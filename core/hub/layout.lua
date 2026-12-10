@@ -17,8 +17,11 @@ local NOTE = { message = "Message_2_7839810D4B82BA098B267494175BD032", color = "
 local NOTE_COLOR = { R = 0.9, G = 0.88, B = 0.75, A = 1 }
 local PLAYER_OWNERS = { BP_SGKController_C = true, BP_GlobalInventoryManager_C = true }
 
-local panels, reserves, claims = {}, { ["game:vitals"] = { edge = "bottomleft", share = 0.088 } }, {}
+local SHOWN, SCAN_SECONDS = { [0] = true, [3] = true, [4] = true }, 2
+
+local panels, reserves, claims = {}, {}, {}
 local cache = { screenAt = -100, containerAt = -100 }
+local corners = { at = -100, hud = nil, list = {}, extents = {} }
 
 local player = World.player
 
@@ -134,6 +137,51 @@ local function measure(entry)
     return entry.height or 0
 end
 
+local function cornerOf(slot)
+    local anchors = slot:GetAnchors()
+    local low, high = anchors.Minimum, anchors.Maximum
+    if low.X ~= high.X or low.Y ~= high.Y then return nil end
+    for edge, spec in pairs(EDGES) do
+        if spec.anchor.X == low.X and spec.anchor.Y == low.Y then return edge end
+    end
+end
+
+local function scanCorners(hud, now)
+    local address = hud:GetAddress()
+    if corners.hud == address and now - corners.at < SCAN_SECONDS then return end
+    corners.hud, corners.at, corners.list = address, now, {}
+    local own = {}
+    for _, entry in pairs(panels) do
+        if entry.widget and valid(entry.widget) then own[entry.widget:GetAddress()] = true end
+    end
+    local canvas = MiseryUI.treeRoot(hud)
+    for _, child in ipairs(valid(canvas) and MiseryUI.children(canvas) or {}) do
+        local slot = not own[child:GetAddress()] and try(function() return child.Slot end)
+        local edge = valid(slot) and try(function() return cornerOf(slot) end)
+        if edge then corners.list[#corners.list + 1] = { widget = child, slot = slot, edge = edge } end
+    end
+end
+
+local function extent(occupant)
+    local widget, slot = occupant.widget, occupant.slot
+    if not SHOWN[widget:GetVisibility()] or widget:GetRenderOpacity() <= 0 or not valid(widget:GetParent()) then return 0 end
+    local offsets, alignment = slot:GetOffsets(), slot:GetAlignment()
+    local height = slot:GetAutoSize() and widget:GetDesiredSize().Y or offsets.Bottom
+    if EDGES[occupant.edge].top then return offsets.Top + (1 - alignment.Y) * height end
+    return alignment.Y * height - offsets.Top
+end
+
+local function measureCorners(hud)
+    scanCorners(hud, os.clock())
+    local extents = {}
+    for _, occupant in ipairs(corners.list) do
+        local reach = valid(occupant.widget) and valid(occupant.slot) and try(function() return extent(occupant) end)
+        if type(reach) == "number" and reach > (extents[occupant.edge] or 0) then extents[occupant.edge] = reach end
+    end
+    corners.extents = extents
+    return extents
+end
+
 function Layout.refresh()
     local screen = Layout.screen()
     local view = screen.view
@@ -153,15 +201,16 @@ function Layout.refresh()
         end
         entry.key = entry.key or key
     end
-    if not view then return end
+    if not view or next(stacks) == nil then return end
     local margin, gap = view.height * MARGIN_SHARE, view.height * GAP_SHARE
+    local occupied = valid(screen.hud) and measureCorners(screen.hud) or {}
     for edge, list in pairs(stacks) do
         table.sort(list, function(a, b)
             if a.order ~= b.order then return a.order < b.order end
             return a.key < b.key
         end)
         local spec = EDGES[edge]
-        local offset = margin
+        local offset = occupied[edge] and math.max(margin, occupied[edge] + gap) or margin
         for _, reserve in pairs(reserves) do
             if reserve.edge == edge then offset = math.max(offset, reserve.share * view.height + gap) end
         end
@@ -190,6 +239,7 @@ local function attach(entry, hud, widget)
         slot:SetAutoSize(true)
     end)
     entry.widget, entry.slot, entry.hud, entry.shown, entry.x, entry.y = widget, slot, hud:GetAddress(), nil, nil, nil
+    corners.at = -100
     return true
 end
 
@@ -256,7 +306,7 @@ function Layout.debug()
     end
     local screen = cache.screen or {}
     return {
-        panels = list, claims = claims, screen = { inventory = screen.inventory, container = screen.container, paused = screen.paused, fullscreen = screen.fullscreen },
+        panels = list, claims = claims, reserves = reserves, corners = corners.extents, screen = { inventory = screen.inventory, container = screen.container, paused = screen.paused, fullscreen = screen.fullscreen },
     }
 end
 
