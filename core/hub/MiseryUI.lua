@@ -1,28 +1,35 @@
 local MiseryUI = {}
 
+local function isValid(object) return object:IsValid() end
+
 local function valid(object)
     if object == nil then return false end
-    local ok, result = pcall(function() return object:IsValid() end)
+    local ok, result = pcall(isValid, object)
     return ok and result == true
 end
 MiseryUI.valid = valid
 
-local function try(fn)
-    local ok, result = pcall(fn)
+-- WHY: a closure per call is 80 bytes of shared garbage in every mod's per-frame checks; extra arguments go to
+-- fn, so try(method, object) needs none.
+local function try(fn, ...)
+    local ok, result = pcall(fn, ...)
     if ok then return result end
 end
 MiseryUI.try = try
 
+local function classOf(object) return object:GetClass() end
+local function fnameText(object) return object:GetFName():ToString() end
+
 local function className(object)
     if not valid(object) then return "" end
-    local class = try(function() return object:GetClass() end)
-    return valid(class) and (try(function() return class:GetFName():ToString() end) or "") or ""
+    local class = try(classOf, object)
+    return valid(class) and (try(fnameText, class) or "") or ""
 end
 MiseryUI.className = className
 
 local function nameOf(object)
     if not valid(object) then return "" end
-    return try(function() return object:GetFName():ToString() end) or ""
+    return try(fnameText, object) or ""
 end
 MiseryUI.nameOf = nameOf
 
@@ -150,10 +157,25 @@ local CHECKS = {
     buttonStyle = function(value) return type(value.Normal.ImageSize.X) == "number" end,
 }
 
+local function pair(value) return { X = value.X, Y = value.Y } end
+local COPIES = {
+    margin = function(value) return { Left = value.Left, Top = value.Top, Right = value.Right, Bottom = value.Bottom } end,
+    color = function(value) return { R = value.R, G = value.G, B = value.B, A = value.A } end,
+    vector = pair,
+    childSize = function(value) return { Value = value.Value, SizeRule = value.SizeRule } end,
+    transform = function(value)
+        return { Translation = pair(value.Translation), Scale = pair(value.Scale), Shear = pair(value.Shear), Angle = value.Angle }
+    end,
+}
+
+-- WHY: UE4SS returns struct properties as live views of the object's memory, so a value kept to restore later
+-- changes with the widget (a saved slot padding read back the padding a mod had added). Flat kinds are copied.
 local function structValue(object, property, kind)
     local value = try(function() return object[property] end)
     if value == nil then return nil end
-    if try(function() return CHECKS[kind](value) end) == true then return value end
+    if try(function() return CHECKS[kind](value) end) ~= true then return nil end
+    if COPIES[kind] then return try(function() return COPIES[kind](value) end) end
+    return value
 end
 MiseryUI.structValue = structValue
 
@@ -278,42 +300,79 @@ function MiseryUI.copyStyle(target, source)
     copyCommon(target, source)
 end
 
-function MiseryUI.clone(source, outer, options, map)
-    options = options or {}
-    map = map or {}
-    if not valid(source) then return nil, map end
-    local kind = className(source)
-    local name = nameOf(source)
-    if options.skip and options.skip(source, name, kind) then return nil, map end
-    if not NATIVE[kind] then
-        local nested = treeRoot(source)
-        if not nested then return nil, map end
-        local flattened = MiseryUI.clone(nested, outer, options, map)
-        if valid(flattened) then
-            pcall(function() flattened:SetVisibility(source:GetVisibility()) end)
-            map[name] = map[name] or flattened
+local function openNode(node, outer, options, map)
+    local current = node.source
+    while true do
+        if not valid(current) then return false end
+        local kind, name = className(current), nameOf(current)
+        if options.skip and options.skip(current, name, kind) then return false end
+        if NATIVE[kind] then
+            local target = MiseryUI.make(outer, kind)
+            if not valid(target) then return false end
+            MiseryUI.copyStyle(target, current)
+            if options.hide and options.hide(current, name, kind) then pcall(function() target:SetVisibility(2) end) end
+            map[name] = target
+            node.target, node.name, node.next = target, name, 1
+            node.children = (options.leaf and options.leaf[name]) and {} or MiseryUI.children(current)
+            return true
         end
-        return flattened, map
+        node.flats[#node.flats + 1] = { source = current, name = name }
+        current = treeRoot(current)
     end
-    local target = MiseryUI.make(outer, kind)
-    if not valid(target) then return nil, map end
-    MiseryUI.copyStyle(target, source)
-    if options.hide and options.hide(source, name, kind) then pcall(function() target:SetVisibility(2) end) end
-    map[name] = target
-    if not (options.leaf and options.leaf[name]) then
-        for _, child in ipairs(MiseryUI.children(source)) do
-            local copy = MiseryUI.clone(child, outer, options, map)
-            if valid(copy) then
-                local slot = try(function() return target:AddChild(copy) end)
-                MiseryUI.copySlot(slot, child)
+end
+
+local function closeNode(node, options, map)
+    local result = node.target
+    if result and options.wrap and options.wrap[node.name] then
+        local wrapper = options.wrap[node.name](result)
+        if valid(wrapper) then result = wrapper end
+    end
+    if not valid(result) then return nil end
+    for index = #node.flats, 1, -1 do
+        local flat = node.flats[index]
+        pcall(function() result:SetVisibility(flat.source:GetVisibility()) end)
+        map[flat.name] = map[flat.name] or result
+    end
+    return result
+end
+
+-- WHY: each cloned widget costs about 0.1 ms (construction and font setup dominate), so a large tree can blow a
+-- frame; a stepper builds at most `budget` widgets per call, in the same order and with the same result as clone.
+function MiseryUI.cloneSteps(source, outer, options, map)
+    options, map = options or {}, map or {}
+    local stack, root, finished = { { source = source, flats = {} } }, nil, false
+    local function step(budget)
+        if finished then return true, root, map end
+        local made = 0
+        while #stack > 0 do
+            local node = stack[#stack]
+            if node.next == nil then
+                if made >= budget then return false, nil, map end
+                if openNode(node, outer, options, map) then made = made + 1 else node.next, node.children = 1, {} end
+            elseif node.next <= #node.children then
+                stack[#stack + 1] = { source = node.children[node.next], parent = node, flats = {} }
+                node.next = node.next + 1
+            else
+                stack[#stack] = nil
+                local result = closeNode(node, options, map)
+                local parent = node.parent
+                if not parent then
+                    root = result
+                elseif result and valid(parent.target) then
+                    local slot = try(function() return parent.target:AddChild(result) end)
+                    MiseryUI.copySlot(slot, node.source)
+                end
             end
         end
+        finished = true
+        return true, root, map
     end
-    if options.wrap and options.wrap[name] then
-        local wrapper = options.wrap[name](target)
-        if valid(wrapper) then return wrapper, map end
-    end
-    return target, map
+    return step
+end
+
+function MiseryUI.clone(source, outer, options, map)
+    local _, root, filled = MiseryUI.cloneSteps(source, outer, options, map)(math.huge)
+    return root, filled
 end
 
 function MiseryUI.clear(panel)

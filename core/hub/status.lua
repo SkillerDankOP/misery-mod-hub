@@ -2,6 +2,7 @@ local MiseryUI = require("MiseryUI")
 local Loader = require("loader")
 local Settings = require("settings")
 local World = require("world")
+local CrashFind = require("crashfind")
 local T = require("lang").hub
 
 local Status = {}
@@ -11,11 +12,7 @@ local POLL_SECONDS, TEXT_SCALE, MIN_SIZE, MAX_SIZE = 1, 0.6, 15, 20
 local QUIET = { SpecifiedColor = { R = 0.72, G = 0.69, B = 0.62, A = 0.8 }, ColorUseRule = 0 }
 local WARN = { SpecifiedColor = { R = 0.92, G = 0.65, B = 0.35, A = 1 }, ColorUseRule = 0 }
 local PLACES = {
-    pause = {
-        class = "BP_InGameMenu_C",
-        anchors = { Minimum = { X = 0, Y = 0.315 }, Maximum = { X = 0.28, Y = 0.315 } },
-        offsets = { Left = 30, Top = 0, Right = 30, Bottom = 48 }, alignment = { X = 0, Y = 0.5 }, justify = 1,
-    },
+    pause = { class = "BP_InGameMenu_C", page = "BP_InGameStartMenu", flow = true, justify = 1 },
     main = {
         class = "BP_MainMenu_C", page = "BP_StartMenu",
         anchors = { Minimum = { X = 0, Y = 1 }, Maximum = { X = 0, Y = 1 } },
@@ -62,7 +59,13 @@ function Status.lines()
     end
     local first = string.format("MISERY Mod Hub %s | %s", Loader.hubVersion or "?", T("Mods: %d", loaded))
     local second
-    if Loader.hubUpdate then
+    local finding = CrashFind.state()
+    if finding and finding.step == "test" then
+        second = CrashFind.restarted() and T("Crash finder round %d: answer on Settings, Mods", finding.round)
+            or T("Crash finder round %d: restart the game", finding.round)
+    elseif finding then
+        second = T("Crash finder finished; see Settings, Mods")
+    elseif Loader.hubUpdate then
         second = T("MISERY Mod Hub %s downloaded; restart the game to use it", Loader.hubUpdate)
     elseif Status.installOutdated() then
         second = T("Run Install.cmd again to finish updating the Hub")
@@ -100,9 +103,53 @@ local function firstText(root)
     return fallback
 end
 
+local function firstButton(root)
+    local pending, visited = { root }, 0
+    while #pending > 0 and visited < 600 do
+        local widget = table.remove(pending, 1)
+        visited = visited + 1
+        if MiseryUI.className(widget) == "BP_MenuButton_C" then return widget end
+        for _, child in ipairs(MiseryUI.children(widget)) do pending[#pending + 1] = child end
+    end
+end
+
+local function pageFlow(menu, place)
+    local page = try(function() return menu[place.page] end)
+    local root = valid(page) and MiseryUI.treeRoot(page)
+    local current = root and firstButton(root)
+    local flow, below
+    while valid(current) do
+        local parent = try(function() return current:GetParent() end)
+        if not valid(parent) then break end
+        if MiseryUI.className(parent) == "VerticalBox" then flow, below = parent, current end
+        current = parent
+    end
+    return flow, below
+end
+
+local function attach(menu, place, block)
+    if place.flow then
+        local flow, sibling = pageFlow(menu, place)
+        local slot = valid(flow) and try(function() return flow:AddChildToVerticalBox(block) end)
+        if not valid(slot) then return false end
+        MiseryUI.copySlot(slot, sibling)
+        pcall(function() slot:SetSize({ SizeRule = 0, Value = 1.0 }) end)
+        pcall(function() slot:SetHorizontalAlignment(0) end)
+        return true
+    end
+    local root = MiseryUI.treeRoot(menu)
+    local slot = MiseryUI.className(root) == "CanvasPanel" and try(function() return root:AddChildToCanvas(block) end)
+    if not valid(slot) then return false end
+    pcall(function() slot:SetAnchors(place.anchors) end)
+    pcall(function() slot:SetOffsets(place.offsets) end)
+    pcall(function() slot:SetAlignment(place.alignment) end)
+    pcall(function() slot:SetZOrder(100) end)
+    return true
+end
+
 local function build(menu, place)
     local root = MiseryUI.treeRoot(menu)
-    if MiseryUI.className(root) ~= "CanvasPanel" then return nil end
+    if not root then return nil end
     local block = MiseryUI.make(menu, "TextBlock")
     if not valid(block) then return nil end
     local source = firstText(root)
@@ -118,12 +165,7 @@ local function build(menu, place)
     end
     pcall(function() block:SetJustification(place.justify) end)
     pcall(function() block:SetAutoWrapText(true) end)
-    local slot = try(function() return root:AddChildToCanvas(block) end)
-    if not valid(slot) then return nil end
-    pcall(function() slot:SetAnchors(place.anchors) end)
-    pcall(function() slot:SetOffsets(place.offsets) end)
-    pcall(function() slot:SetAlignment(place.alignment) end)
-    pcall(function() slot:SetZOrder(100) end)
+    if not attach(menu, place, block) then return nil end
     pcall(function() block:SetVisibility(3) end)
     return { block = block, menu = menu, place = place, text = nil }
 end

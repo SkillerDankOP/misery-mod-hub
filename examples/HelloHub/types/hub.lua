@@ -290,9 +290,25 @@ local MiseryChronicleShared = {}
 ---@return boolean added
 function MiseryChronicleShared.note(text) end
 
+---@class HubLogEntry
+---@field time string Clock time such as "22:36:48".
+---@field source string Mod id or [tag] of the line, "Lua" when it has none.
+---@field text string
+---@field severity "info"|"warning"|"error"
+
+---@class HubDev
+local HubDev = {}
+---@param limit integer? Newest lines to return, default 40.
+---@return HubLogEntry[] lines Newest first, from every mod's Mod log.
+function HubDev.log(limit) end
+---@return integer loaded, integer total Reruns every local mod like Reload local mods.
+function HubDev.reload() end
+---@return boolean opened Opens UE4SS.log in the default text editor.
+function HubDev.openLog() end
+
 ---@class HubApi
 ---@field version string Hub version.
----@field api integer API level, 7 since Hub 1.8.0.
+---@field api integer API level, 11 since Hub 1.14.0.
 ---@field mod HubManifest Copy of this mod's manifest.
 ---@field language "en"|"ru"
 ---@field ui HubUI
@@ -300,6 +316,7 @@ function MiseryChronicleShared.note(text) end
 ---@field layout HubLayout
 ---@field actions HubActions Entries in the inventory item right-click menu; API level 6.
 ---@field events HubEvents Game lifecycle events hooked once by the Hub; API level 7.
+---@field dev HubDev Mod log, hot reload and UE4SS.log for tools; API level 11.
 Hub = {}
 
 ---@param text string

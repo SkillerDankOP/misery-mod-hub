@@ -29,6 +29,14 @@ The Mods page lists every mod with its status. Click the status to open that mod
 | Elsewhere | Something else already runs this mod: Mods Framework, or a copy of the mod in ue4ss\Mods. Remove that to run it through the Hub. |
 | Error | The mod did not start. Its page says why: a missing required mod (often with its Workshop item number), a Hub that is too old (Steam updates it on its own; restart Steam if not, or install the newest Nexus Mods download), or a script error to report to that mod's author. |
 
+## Find the mod that crashes the game
+When the game crashes with mods on and you cannot tell which one is to blame, let the Hub find it:
+1. Open Settings, then Mods, scroll down to **Find the crashing mod**, click Start and click again to confirm.
+2. The Hub switches half of the mods that are on off. Restart the game and play until the crash usually happens.
+3. Open the Mods page again and answer **Crashed** or **No crash**. If the game wrote a crash report in that session, the page says so. The Hub switches the next half and asks you to restart again.
+4. After a few rounds (four for ten mods, five for twenty) the page names the mod. After the next restart every mod is on or off as you had it; switch the named mod off on its page, or report the crash to its author.
+**Cancel and restore my mods** stops the search at any point and puts your choices back. The search covers Hub mods, Mods Framework items, plain UE4SS items and MiseryKit mods alike; mods that something else runs (Elsewhere) stay out of it. If the game ran fine in the last round, the crash needs several mods together or does not come from a mod. The progress survives restarts in %LOCALAPPDATA%\MISERY\Saved\MiseryMods.hub.crashfind.txt.
+
 ## A mod I just added does not show up
 The Hub checks for finished downloads for two minutes after the game starts. If Steam took longer, restart the game. A mod downloaded from Nexus Mods goes into the Hub's mods folder (MiseryModHub\mods), one folder per mod, before the game starts.
 

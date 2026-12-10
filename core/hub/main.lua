@@ -2,7 +2,7 @@ local context = ...
 
 pcall(os.setlocale, ".UTF8", "ctype")
 
-local HUB_API = 10
+local HUB_API = 11
 local RESCAN_SECONDS, RESCAN_LIMIT, UPDATE_CHECK_SECONDS = 15, 8, 120
 
 local function log(message) print("[MiseryModHub] " .. message .. "\n") end
@@ -49,9 +49,18 @@ local function copy(value)
     return result
 end
 
+local devTools = {}
+function devTools.log(limit)
+    local list = {}
+    for _, entry in ipairs(Logbook.recent(limit or 40)) do
+        list[#list + 1] = { time = entry.time, source = entry.source, text = entry.text, severity = entry.severity }
+    end
+    return list
+end
+
 local function makeApi(record)
     local api = {
-        version = HUB_VERSION, api = HUB_API, mod = copy(record.manifest), ui = MiseryUI, modal = MiseryModal,
+        version = HUB_VERSION, api = HUB_API, mod = copy(record.manifest), ui = MiseryUI, modal = MiseryModal.forOwner(record.id), dev = devTools,
     }
     function api.log(message) print("[" .. record.id .. "] " .. tostring(message) .. "\n") end
     function api.dataPath(name) return Settings.dataPath(record.id .. "." .. name) end
@@ -161,10 +170,17 @@ local function ue4ssFolder()
     return context.home:match("^(.*)\\Mods\\[^\\]+$")
 end
 
-hubSettings.onPress("openLog", function()
+function devTools.openLog()
     local root = ue4ssFolder()
     if root then os.execute('start "" "' .. root .. '\\UE4SS.log"') end
-end)
+    return root ~= nil
+end
+function devTools.reload()
+    local loaded, total = Loader.reload(context.home, makeApi)
+    log(string.format("reloaded local mods: %d of %d loaded", loaded, total))
+    return loaded, total
+end
+hubSettings.onPress("openLog", devTools.openLog)
 
 local Report = coreRequire("report")
 Report.setup({
@@ -182,12 +198,8 @@ hubSettings.onPress("diagnostics", function()
     end
 end)
 if Loader.devCopy and #localFolders > 0 then
-    local function reload()
-        local loaded, total = Loader.reload(context.home, makeApi)
-        log(string.format("reloaded local mods: %d of %d loaded", loaded, total))
-    end
-    hubSettings.onPress("reloadKey", reload)
-    hubSettings.onPress("reloadNow", reload)
+    hubSettings.onPress("reloadKey", devTools.reload)
+    hubSettings.onPress("reloadNow", devTools.reload)
 end
 Loader.checkCrash()
 for _, folder in ipairs(localFolders) do Loader.add(folder, "local") end
@@ -273,3 +285,8 @@ local summary = {}
 for status, count in pairs(counts) do summary[#summary + 1] = status .. "=" .. count end
 table.sort(summary)
 log(string.format("START %s core=%s mods: %s", HUB_VERSION, context.core, #summary > 0 and table.concat(summary, " ") or "none"))
+if Settings.readFile(context.core .. "\\dev.txt") then
+    local ids = {}
+    for _, record in ipairs(Loader.list()) do ids[#ids + 1] = record.id end
+    Settings.writeFile(Settings.dataPath("hub.mods.txt"), table.concat(ids, "\n") .. "\n")
+end

@@ -41,7 +41,7 @@ The manifest runs in an empty sandbox, so keep it to plain values.
 ## 4. The Hub API
 | Member | What it does |
 |---|---|
-| Hub.version, Hub.api | Hub version string and API level (9). |
+| Hub.version, Hub.api | Hub version string and API level (11). |
 | Hub.mod | A copy of your manifest. |
 | Hub.log(message) | Writes *[<your id>] message* to UE4SS.log and the Mod log. |
 | Hub.dataPath(name) | Full path for your own file: %LOCALAPPDATA%\MISERY\Saved\MiseryMods.<id>.<name>. Survives updates and reinstalls. |
@@ -54,10 +54,11 @@ The manifest runs in an empty sandbox, so keep it to plain values.
 | Hub.share(value), Hub.shared(id) | Offer a table to other mods, or get the one a loaded mod offered (nil otherwise). API level 3. |
 | Hub.ui | The widget-cloning kit (same as require("MiseryUI")). |
 | Hub.modal | The game-style dialog (same as require("MiseryModal")). |
-| Hub.layout | Places on-screen panels so mods do not overlap; see section 6. API level 6. |
+| Hub.layout | Places on-screen panels so mods do not overlap; see section 7. API level 6. |
 | Hub.notify(text, color) | Shows a game-style note at the top of the screen. API level 6. |
-| Hub.actions | Adds your own entries to the right-click menu of inventory items; see section 6. API level 6. |
+| Hub.actions | Adds your own entries to the right-click menu of inventory items; see section 7. API level 6. |
 | Hub.events | Tells your mod when a save loads, the player respawns, dies or saves, a day passes, an emission ends or a stat grows; see below. API level 7. |
+| Hub.dev | For tools: dev.log(limit) returns the newest Mod log lines as {time, source, text, severity}, dev.reload() reruns every local mod like Reload local mods, dev.openLog() opens UE4SS.log. API level 11. |
 
 **Data other mods share** (check for nil: the mod may not be installed):
 - **Hub.shared("MiseryMap")**: *addMarker(key, {X, Y, Z}, label, {R, G, B})* puts a marker on the compass and mini-map, *removeMarker(key)* takes it away. Markers last until removed or until Map and Compass reloads; up to 64.
@@ -71,7 +72,7 @@ local handle = Hub.events.on("load", function(event) end)   -- event.slot, event
 handle.off()                                                -- stop listening
 ```
 - **load**: a save finished loading. *slot* is its slot name, *first* is true for the first load since the game started, *client* is true in someone else's co-op game, where the host saves and the save event never fires. Subscribe while a save is already loaded and your handler runs once within a second.
-- **respawn**: a new player character in the same save, without a load. *slot*.
+- **respawn**: the player came back after dying, in the same save, without a load. *slot*. Loading a save in game, even the same slot, is a load, not a respawn.
 - **death**: the player died (not an NPC). *location* is {X, Y, Z}, or nil if it could not be read.
 - **save**: the game saved. *slot* is the slot written; an autosave's ends in _Auto.
 - **day**: the in-game day changed. *day* is the day of the year (1 to 360), *passed* how many days went by (1 to 30).
@@ -79,7 +80,15 @@ handle.off()                                                -- stop listening
 - **stat**: the game added to one of the player's stats. *name* such as "WOLF_KILLED", *amount*.
 Every event also carries *slot*. Day and emission stay quiet for 10 seconds after a load or respawn, so values the game restores never count as new. Handlers run on the game thread; an error is logged under your mod and never stops other mods' handlers. Handlers are removed when your mod unloads.
 
-## 5. Settings
+## 5. Zone Director events
+**Hub.shared("MiseryDirector")** runs one event at a time, on the host only, and picks the next one from player state. Check for nil: the Zone Director may not be installed.
+- *register(event)* adds yours to the automatic picks. It needs *id*; *start(ctx, options)*, which returns a run table or nil and a reason; and *step(run, ctx)*, which runs once a second and returns an outcome such as "cleared" when the event ends.
+- Optional fields: *zones* weights by where the player stands ({zone = 2, wild = 1, base = 0}); *canStart(ctx, options)* returns false and a reason to skip; *stop(run, ctx, outcome)* cleans up; *onDeath(run, ctx)* may return an outcome; *anywhere = true* marks an event that spawns nothing.
+- *ctx* gives *pawn*, *here* {X, Y, Z}, *notify(text)*, *mark(key, spot, label, color)*, *unmark(key)*, *journal(text)* and *spot(nearM, farM)*, a reachable point around the player. *options* holds the difficulty's guards, pack and lead.
+- *start(id)* starts an event now and returns true, or false and a reason; *active()* returns the running id or nil.
+Spread spawns over steps, one actor per step, and check IsValid before touching anything you spawned.
+
+## 6. Settings
 ```lua
 local settings = Hub.settings({
     title = "Hello Hub",                                  -- section heading, default: your mod name
@@ -115,7 +124,7 @@ Hub.settings({ title = "Hello Hub", translate = T, ... }) -- labels, choices, gr
 ```
 Hub.language is "en" or "ru": the player's Steam language, or their pick under MISERY Mod Hub on the Mods page. It is fixed until the next start.
 
-## 6. UI kit
+## 7. UI kit
 The Hub's own mods never hand-build layouts: they copy the game's live widget trees so fonts, textures and spacing match.
 - **Hub.ui.clone(source, outer, options)** copies a widget tree with styles and slots and returns the copy plus a name-to-widget map. Options: *skip* (function: leave a widget out), *hide* (function: copy it hidden), *leaf* (set of names whose children are not copied), *wrap* (name to function that wraps the copy).
 - **find(root, name)**, **treeRoot(userWidget)**, **children(panel)**, **copyStyle(target, source)**, **copySlot(slot, sourceWidget)**, **setText(textBlock, text)**, **fitText(outer, textBlock)** (shrinks long text to fit), **make(outer, "Border")**.
@@ -139,7 +148,7 @@ Hub.modal.open({
 })
 ```
 *choices = { { label = "Expedition", value = "exp" }, ... }* with *value* shows a list to pick from instead (without range); onConfirm gets the picked value and *format* fills the subtitle for it. API level 5.
-Hub.modal.isOpen(), Hub.modal.close(), Hub.modal.choose(value) and Hub.modal.confirm() are there too; the Hub handles input while it is open.
+Hub.modal.isOpen(), Hub.modal.close(), Hub.modal.choose(value) and Hub.modal.confirm() are there too; the Hub handles input while it is open. isOpen() sees any mod's dialog, but close, choose and confirm act only on a dialog your mod opened. Pass cancel = false for a dialog with one button.
 
 **Hub.layout** (API level 6) keeps panels from different mods apart. Build your widget as usual, then let the Hub place and show it:
 ```lua
@@ -169,7 +178,7 @@ action.remove()
 ```
 *inventory* is the item's inventory component and *slotIndex* its top-left cell. The entry copies the game's own buttons, sits below the game's actions and appears only while *when* returns true; keep *when* quick, it runs each time the menu opens. Move items in *run* only through the game's RPCs. Entries are removed when your mod unloads.
 
-## 7. Rules that keep the game stable
+## 8. Rules that keep the game stable
 - Never use LoopAsync or run Lua off the game thread; UE4SS 4.0.0 does not lock async Lua, and the game crashes. Use LoopInGameThreadWithDelay, LoopInGameThreadAfterFrames and hooks.
 - Check object:IsValid() before calling anything on a game object. pcall cannot catch the crash from a dead object.
 - On Blueprint functions, the first RegisterHook callback runs after the function returns, and the second never fires.
@@ -177,22 +186,24 @@ action.remove()
 - Keep work per frame small: spread scans over several frames and cache what you read.
 - Write files only through Hub.dataPath, never into the game or Workshop folders.
 
-## 8. Test locally
+## 9. Test locally
 1. Install the Hub once (Install.cmd in its Workshop folder).
 2. Put your folder in **MISERY\Binaries\Win64\ue4ss\Mods\MiseryModHub\mods\**. To start from HelloHub under your own id, run **examples\NewMod.cmd** from the Hub's source repo; it finds the game and creates the folder there.
 3. Start the game and check the Mod log on the Mods page, or ue4ss\UE4SS.log, for *[MiseryModHub] loaded <id>*.
 4. Bind Reload local mods under MISERY Mod Hub on the Mods page. Pressing it reruns every local mod after removing its hooks and loops; the log lists what each unload removed.
 Autocomplete: open the mod folder in VS Code with the Lua extension (LuaLS). HelloHub ships types/hub.lua and .luarc.json, which describe the whole Hub API, the shared Map and Storage data and the UE4SS globals.
 A local copy wins over a Workshop copy with the same id, so you can test an update while subscribed. Changes to the Hub itself and to Workshop mods still need a restart.
+The {item:devtools} mod adds an inspector for what you look at and the widgets on screen, a Lua console on the game thread, safe teleports, the Mod log on screen and a Reload button.
 
-## 9. Publish
+## 10. Publish
 - Upload the mod folder itself as the item content, with misery-mod.lua at its root.
 - On the item page, use Add/Remove Required Items to add **MISERY Mod Hub**, so Steam offers it to your subscribers.
 - Bump the version for each update and never change the id.
 - Optional: a **CHANGES.txt** next to misery-mod.lua feeds the "What's new" section on your mod's page and the update count on the Mods button. Each block is a version on its own line followed by one note per line; separate blocks with a blank line, newest first.
 The HelloHub example in the Hub's source repo ({repo}, folder examples/HelloHub) covers all of the above in about 50 lines. Moving a Mods Framework mod over? See the {guide:porting}.
+**MiseryKit mods** (Hub 1.14.0): a Workshop item laid out as MISERY\Binaries\Win64\ue4ss\Mods\<Name>\Scripts\main.lua that requires "MiseryKit" runs under the Hub as MK_<Name>, with a switch, its settings, the Mod log and safe mode. The Hub carries its own copy of the MiseryKit API (MIT licence), so players need neither MiseryKit nor a ue4ss\Mods copy. When MiseryKit itself is installed in ue4ss\Mods and the mod is there too, the Hub leaves it to MiseryKit. Lens effects that need a pak file do not load under the Hub.
 
-## 10. Game reference
+## 11. Game reference
 What the Hub's own mods rely on, all read through UE4SS. Struct fields carry the game's Blueprint suffixes; copy them exactly.
 - **Player**: FindAllOf("BP_PlayerInventory_C"), skipping the Default__ object. Fields: SGKCharacter (the pawn, BP_SGKMasterCharacter_C), PlayerHUD (BP_InventoryHUD_C, whose root canvas HUDCanvasPanel takes extra HUD widgets), InventoryOpen. The view direction is pawn:GetController():GetControlRotation().
 - **Save slot**: Hub.slot(); keep per-save files apart with it. BP_SaveSystem_C.SlotName belongs to the host's save; a co-op guest has none of its own.

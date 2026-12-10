@@ -31,6 +31,7 @@ local state = {
 }
 
 local Layout, Modal, Changelog = require("layout"), require("MiseryModal"), require("changelog")
+local CrashFind = require("crashfind")
 local HUB_FOLDER = (debug.getinfo(1, "S").source or ""):match("^@(.+)\\hub\\[^\\]+$")
 local WHATS_NEW_VERSIONS, FRESH_SECONDS, NOTE_INDENT, NOTE_GAP = 3, 2, 3, 0.35
 Keys.setBypass(function()
@@ -897,9 +898,101 @@ local function addProfiles(template)
     end
 end
 
+local function modName(id)
+    local record = findEntry(id)
+    return record and record.name or id
+end
+
+local function crashButton(label, text, confirm, run)
+    local accessor = buttonAccessor(label, text, nil)
+    accessor.press = function(row)
+        if not confirmed(row, confirm) then return end
+        local ok, problem = run()
+        if ok == false then log("crash finder: " .. tostring(problem)) end
+        navigate("list", "start")
+    end
+    return accessor
+end
+
+local function addCrashFinder(template)
+    local found = CrashFind.state()
+    local info = SEVERITY_COLORS.info
+    if not found then
+        put(addHeaderRow, template, T("Find the crashing mod"), GROUP_COLOR)
+        put(addDetailRow, template, T("Switches half of the mods that are on off at a time and asks after each restart whether the game still crashed, until one mod is left. Your on and off choices come back at the end or when you cancel."), info)
+        put(addRow, template, crashButton(T("Find the crashing mod"), T("Start"), true, CrashFind.start))
+        return
+    end
+    local cancel = crashButton(T("Cancel and restore my mods"), T("Cancel"), true, CrashFind.cancel)
+    if found.step == "found" or found.step == "clean" then
+        local close = crashButton(T("Crash finder"), T("Close"), false, CrashFind.cancel)
+        if found.step == "found" then
+            local name = modName(found.result)
+            put(addHeaderRow, template, T("Crash finder: %s", name), SEVERITY_COLORS.warning)
+            put(addDetailRow, template, T("%s crashed the game. Your mods are back as they were after a restart. Switch it off on its page or report the crash to its author.", name), info)
+            put(addRow, template, buttonAccessor(name, T("Open"), function() openMod(found.result) end))
+        else
+            put(addHeaderRow, template, T("Crash finder: no single mod found"), SEVERITY_COLORS.warning)
+            put(addDetailRow, template, T("The game ran fine with the last set of mods. The crash may need several mods together, or it does not come from a mod. Your mods are back as they were after a restart."), info)
+        end
+        put(addRow, template, close)
+        return
+    end
+    put(addHeaderRow, template, T("Crash finder: round %d", found.round), SEVERITY_COLORS.warning)
+    put(addDetailRow, template, T("%d mods on for this round, %d left under suspicion.", #found.innocent + #found.testing, #found.suspects), info)
+    if not CrashFind.restarted() then
+        put(addDetailRow, template, T("Restart the game and play until the crash usually happens. Then come back here and answer."), SEVERITY_COLORS.warning)
+    else
+        if CrashFind.newReports() > 0 then
+            put(addDetailRow, template, T("The game wrote a crash report during the last session, so it most likely crashed."), SEVERITY_COLORS.warning)
+        end
+        put(addDetailRow, template, T("Did the game crash in the last session?"), info)
+        put(addRow, template, crashButton(T("Yes, the game crashed"), T("Crashed"), false, function() return CrashFind.answer(true) end))
+        put(addRow, template, crashButton(T("No, it ran fine"), T("No crash"), false, function() return CrashFind.answer(false) end))
+    end
+    put(addRow, template, cancel)
+end
+
+local WORKSHOP_BROWSE = "https://steamcommunity.com/workshop/browse/?appid=2119830&searchtext="
+local WORKSHOP_ITEM = "https://steamcommunity.com/sharedfiles/filedetails/?id="
+
+local function urlEncode(text)
+    return (text:gsub("[^%w%-%._~]", function(char) return string.format("%%%02X", char:byte()) end))
+end
+
+local function showAddress(url)
+    local spec = {
+        title = T("Steam overlay is off"), text = T("Open this address in a browser. Click it, then press Ctrl+A and Ctrl+C to copy it."),
+        input = { value = url }, confirm = T("Close"), cancel = false,
+    }
+    if not Modal.open(state.menu, spec) and not Modal.open(spec) then Layout.notify(url) end
+end
+
+local function openInOverlay(url)
+    local friends = StaticFindObject("/Script/SteamCorePro.Default__SteamProFriends")
+    local utils = StaticFindObject("/Script/SteamCorePro.Default__SteamProUtils")
+    local called, problem = false, "SteamCorePro not found"
+    if valid(friends) then called, problem = pcall(function() friends:ActivateGameOverlayToWebPage(url, 0) end) end
+    local overlay = valid(utils) and try(function() return utils:IsOverlayEnabled() end)
+    log(string.format("workshop page %s: overlay call %s, overlay %s", url, called and "ok" or "failed (" .. tostring(problem) .. ")",
+        overlay == true and "on" or "off"))
+    if not called or overlay ~= true then showAddress(url) end
+end
+
+-- WHY: Lua numbers lose 64-bit Workshop ids, so the id is the digits of the Steam install folder name, kept as a string.
+local function workshopId(record)
+    if record.source ~= "workshop" or type(record.folder) ~= "string" then return nil end
+    return record.folder:match("[\\/](%d+)[\\/]?$")
+end
+
 local function fillList(template)
     if not state.searchPinned then put(addSearchRow, template) end
+    put(addRow, template, buttonAccessor(T("Browse Workshop"), T("Open"), function()
+        openInOverlay(WORKSHOP_BROWSE .. urlEncode(trim(state.queryText or "")))
+    end))
     if state.queryKey ~= "" then return fillSearch(template, state.queryKey) end
+    local finding = CrashFind.state()
+    if finding then addCrashFinder(template) end
     put(addHeaderRow, template, T("Installed mods"))
     put(addRow, template, choiceAccessor(T("Filter"), LIST_FILTERS, function() return state.filter end, function(value)
         state.filter = value
@@ -914,6 +1007,7 @@ local function fillList(template)
     end
     if shown == 0 then put(addHeaderRow, template, T("None found")) end
     put(addRow, template, logAccessor(nil))
+    if not finding then addCrashFinder(template) end
     addProfiles(template)
 end
 
@@ -1023,6 +1117,10 @@ local function fillMod(template)
         put(addDetailRow, template, notice)
     end
     if not record.hub then put(addRow, template, enabledAccessor(record), record.id) end
+    local published = workshopId(record)
+    if published then
+        put(addRow, template, buttonAccessor(T("Workshop page"), T("Open"), function() openInOverlay(WORKSHOP_ITEM .. published) end))
+    end
     addChanges(template, record)
     if settings then
         local hasValues, group = false, nil
@@ -1413,6 +1511,18 @@ if HUB_FOLDER and Settings.readFile(HUB_FOLDER .. "\\dev.txt") then
             navigate(DEV_VIEWS[verb], "start")
         elseif verb == "list" then
             navigate("list", "start")
+        elseif verb == "crash" then
+            local actions = {
+                start = CrashFind.start, cancel = CrashFind.cancel,
+                yes = function() return CrashFind.answer(true) end, no = function() return CrashFind.answer(false) end,
+            }
+            local result, problem = true, nil
+            if actions[id] then result, problem = actions[id]() end
+            local found = CrashFind.state()
+            log(string.format("crash finder %s: %s %s; step=%s round=%s testing=%s suspects=%s result=%s reports=%d", id, tostring(result), tostring(problem or ""),
+                found and found.step or "none", found and found.round or 0, found and table.concat(found.testing, ",") or "",
+                found and table.concat(found.suspects, ",") or "", found and tostring(found.result) or "", CrashFind.newReports()))
+            if state.open then navigate("list", "start") end
         elseif verb == "report" then
             local text, problem = Report.build(nil, id ~= "" and id or nil)
             local path = text and Report.save(text)

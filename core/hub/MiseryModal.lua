@@ -204,6 +204,16 @@ local function playerHud()
     return valid(hud) and hud or nil
 end
 
+local function cancelFrame(ui)
+    local button = ui.map.NoButton
+    if not valid(button) then return nil end
+    local frame, yes = try(function() return button:GetParent() end), ui.map.YesButton
+    local shared = valid(frame) and valid(yes) and try(function() return yes:GetParent():GetAddress() == frame:GetAddress() end)
+    local box = (valid(frame) and not shared) and frame or button
+    if ui.cancelVisibility == nil then ui.cancelVisibility = try(function() return box:GetVisibility() end) or VISIBLE end
+    return box
+end
+
 function Modal.open(hud, spec)
     if spec == nil and type(hud) == "table" then hud, spec = nil, hud end
     hud = valid(hud) and hud or playerHud()
@@ -214,7 +224,7 @@ function Modal.open(hud, spec)
     end
     local ui = state.ui
     if not ui then return false end
-    state.spec = spec
+    state.spec, state.owner = spec, nil
     -- WHY: a modal opened from onConfirm reuses Yes/No while the mouse is still down; seeding stops that press confirming it too.
     state.edges = {}
     for key, button in pairs({ confirm = ui.map.YesButton, cancel = ui.map.NoButton }) do
@@ -226,6 +236,8 @@ function Modal.open(hud, spec)
     MiseryUI.setText(ui.map.WarningSubtitleText, spec.subtitle or "")
     MiseryUI.setText(ui.map.TextBlock_260, spec.confirm or "Yes")
     MiseryUI.setText(ui.map.TextBlock_2, spec.cancel or "No")
+    local cancelBox = cancelFrame(ui)
+    if cancelBox then pcall(function() cancelBox:SetVisibility(spec.cancel == false and COLLAPSED or ui.cancelVisibility) end) end
     if not valid(ui.optionSource) then ui.optionSource = optionTemplate(hud) end
     MiseryUI.clear(ui.presetRow)
     ui.presets = {}
@@ -312,6 +324,22 @@ function Modal.confirm()
     Modal.close()
     if spec.onConfirm then spec.onConfirm(value) end
     return true
+end
+
+-- WHY: every mod shares one dialog; scoping close, confirm and choose to the mod that opened it stops one mod's
+-- cleanup (MiseryStorage closes dialogs while the inventory is shut) from closing the Hub's or another mod's dialog.
+function Modal.forOwner(owner)
+    local scoped = {}
+    local function mine() return Modal.isOpen() and state.owner == owner end
+    function scoped.open(hud, spec)
+        local opened = Modal.open(hud, spec)
+        if opened then state.owner = owner end
+        return opened
+    end
+    function scoped.close() if mine() then Modal.close() end end
+    function scoped.confirm() return mine() and Modal.confirm() end
+    function scoped.choose(value) return mine() and Modal.choose(value) end
+    return setmetatable(scoped, { __index = Modal })
 end
 
 local function pressed(key, button)

@@ -66,6 +66,7 @@ local function onDeath(context)
     local character = try(function() return context:get() end)
     local _, pawn = playerPawn()
     if not valid(character) or not valid(pawn) or character:GetAddress() ~= pawn:GetAddress() then return end
+    world.died = true
     local here = try(function() return character:K2_GetActorLocation() end)
     emit("death", { slot = world.slot, location = here and { X = here.X, Y = here.Y, Z = here.Z } or nil })
 end
@@ -195,7 +196,10 @@ function Events.poll()
     end
     local respawned = false
     if world.key ~= key then
-        respawned = world.key ~= nil and world.slot == slot and world.level == level
+        -- WHY: reloading the same save in game also swaps the pawn in the same world; only a death before the
+        -- swap makes it a respawn, so the death hook stays attached even when no mod listens for deaths.
+        respawned = world.died == true and world.slot == slot and world.level == level
+        world.died = false
         world.key, world.slot, world.level, world.loadedAt = key, slot, level, now
         if not respawned then
             world.loads = world.loads + 1
@@ -205,7 +209,7 @@ function Events.poll()
         end
     end
     for name in pairs(HOOK_PATHS) do
-        if #handlers[name] > 0 then attach(name, now) end
+        if name == "death" or #handlers[name] > 0 then attach(name, now) end
     end
     deliverLoads()
     if respawned then emit("respawn", { slot = slot }) end

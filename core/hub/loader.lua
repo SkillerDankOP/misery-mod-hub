@@ -12,6 +12,11 @@ local STOPPED_TEXT, FAILURE_LIMIT = "part of this mod stopped after repeated err
 
 local function log(message) print("[MiseryModHub] " .. message .. "\n") end
 
+-- WHY: one collector serves every mod; generational minor steps took 9 ms, and per-frame manual steps
+-- still paid a 5 to 13 ms atomic step per cycle, so a 300% pause keeps cycles (and their atomic steps) rare.
+collectgarbage("incremental", 300)
+local GC_MODES = { incremental = "incremental", generational = "incremental", stop = 0, restart = 0, setpause = 300, setstepmul = 100 }
+
 local strikes, safeOff = {}, {}
 
 local function saveStrikes()
@@ -103,6 +108,7 @@ local function subfolders(folder)
     pipe:close()
     return names
 end
+Loader.subfolders = subfolders
 
 local function plainEntry(folder, name)
     return name ~= "" and Settings.readFile(folder .. "\\" .. name .. "\\Scripts\\main.lua") ~= nil
@@ -134,6 +140,68 @@ local function plainManifest(folder)
     }
 end
 
+local KIT, KIT_CACHE, KIT_MODS = "MiseryKit", "hub.kit-items.txt", "\\MISERY\\Binaries\\Win64\\ue4ss\\Mods"
+local KIT_SKIP = { shared = true, miserymenu = true }
+local kitNames = nil
+
+local function usesKit(folder)
+    local text = Settings.readFile(folder .. "\\Scripts\\main.lua")
+    return text ~= nil and text:find("require%s*%(?%s*[\"']MiseryKit[\"']") ~= nil, text
+end
+
+local function loadKitNames()
+    if kitNames then return kitNames end
+    kitNames = {}
+    for line in (Settings.readFile(Settings.dataPath(KIT_CACHE)) or ""):gmatch("[^\r\n]+") do
+        local folder, names = line:match("^(.-)|(.*)$")
+        if folder then kitNames[folder] = names end
+    end
+    return kitNames
+end
+
+local function saveKitNames()
+    local lines = {}
+    for folder, names in pairs(kitNames) do lines[#lines + 1] = folder .. "|" .. names end
+    table.sort(lines)
+    Settings.writeFile(Settings.dataPath(KIT_CACHE), table.concat(lines, "\n") .. "\n")
+end
+
+function Loader.kitFolders(folder)
+    local names = loadKitNames()
+    local cached = names[folder]
+    local list = {}
+    if cached ~= nil then
+        for name in cached:gmatch("[^,]+") do
+            if not usesKit(folder .. KIT_MODS .. "\\" .. name) then cached = nil; break end
+            list[#list + 1] = folder .. KIT_MODS .. "\\" .. name
+        end
+    end
+    if cached == nil then
+        list = {}
+        local found = {}
+        for _, name in ipairs(subfolders(folder .. KIT_MODS)) do
+            if not KIT_SKIP[name:lower()] and usesKit(folder .. KIT_MODS .. "\\" .. name) then
+                found[#found + 1] = name
+                list[#list + 1] = folder .. KIT_MODS .. "\\" .. name
+            end
+        end
+        names[folder] = table.concat(found, ",")
+        saveKitNames()
+    end
+    return list
+end
+
+local function kitManifest(folder)
+    local name = folder:match("\\[Uu][Ee]4[Ss][Ss]\\[Mm]ods\\([^\\]+)$")
+    if not name or KIT_SKIP[name:lower()] then return nil end
+    local kit, text = usesKit(folder)
+    if not kit then return nil end
+    return {
+        id = "MK_" .. name:gsub("[^%w_]", "_"), name = spaced(name), version = text:match("version%s*=%s*\"([^\"]+)\"") or "MK",
+        entry = "Scripts/main.lua", requires = {}, workshop = {}, legacy = KIT, folderName = name,
+    }
+end
+
 local function gameFiles(steps)
     local ok, directories = pcall(IterateGameDirectories)
     local folder = ok and directories and directories.Game
@@ -156,6 +224,14 @@ function Loader.installedInUe4ss(name)
     return files["enabled.txt"] == true
 end
 
+function Loader.kitInUe4ss(name)
+    local _, folder = gameFiles({ "Binaries", "Win64", "ue4ss", "Mods", name })
+    if folder == nil then return false end
+    local _, shared = gameFiles({ "Binaries", "Win64", "ue4ss", "Mods", "shared", KIT })
+    local _, menu = gameFiles({ "Binaries", "Win64", "ue4ss", "Mods", "MiseryMenu" })
+    return shared ~= nil or menu ~= nil
+end
+
 local frameworkFound = nil
 
 function Loader.frameworkActive()
@@ -173,6 +249,8 @@ function Loader.readManifest(folder)
     if not text then
         local manifest, problem = bridgeManifest(folder)
         if manifest or problem then return manifest, problem end
+        manifest = kitManifest(folder)
+        if manifest then return manifest end
         if Loader.externalUe4ss() then return nil end
         return plainManifest(folder)
     end
@@ -297,7 +375,7 @@ function Loader.localFolders(home)
     return folders
 end
 
-function Loader.add(folder, source)
+local function addOne(folder, source)
     local manifest, problem = Loader.readManifest(folder)
     if not manifest then
         if problem then log("skipped " .. folder .. ": " .. problem) end
@@ -320,6 +398,17 @@ function Loader.add(folder, source)
     return record
 end
 
+function Loader.add(folder, source)
+    if source ~= "workshop" or Settings.readFile(folder .. "\\" .. Loader.manifest) or Settings.readFile(folder .. "\\" .. BRIDGE_FILE) then
+        return addOne(folder, source)
+    end
+    local kits = Loader.kitFolders(folder)
+    if #kits == 0 then return addOne(folder, source) end
+    local last
+    for _, kitFolder in ipairs(kits) do last = addOne(kitFolder, source) or last end
+    return last
+end
+
 local TRACKED = {
     "RegisterHook", "LoopInGameThreadWithDelay", "LoopInGameThreadAfterFrames", "ExecuteInGameThreadWithDelay",
     "ExecuteInGameThreadAfterFrames", "ExecuteWithDelay", "ExecuteInGameThread", "RegisterKeyBind", "NotifyOnNewObject",
@@ -327,11 +416,13 @@ local TRACKED = {
     "RegisterConsoleCommandGlobalHandler", "RegisterProcessConsoleExecPostHook", "RegisterCustomEvent",
 }
 
-local function breaker(record, life, name, guarded)
+local function breaker(record, life, name, guarded, kept)
     local failures, stopped = 0, false
+    local slot = { run = guarded }
+    if kept then life.slots[#life.slots + 1] = slot end
     return function(...)
-        if not life.alive or stopped then return true end
-        local results = table.pack(pcall(guarded, ...))
+        if not life.alive or stopped or not slot.run then return true end
+        local results = table.pack(pcall(slot.run, ...))
         if results[1] then
             failures = 0
             return table.unpack(results, 2, results.n)
@@ -347,24 +438,32 @@ local function breaker(record, life, name, guarded)
 end
 
 local function track(record, env)
-    local life = { alive = true, hooks = {}, actions = {}, cleanups = {} }
+    local life = { alive = true, hooks = {}, actions = {}, cleanups = {}, slots = {} }
     record.life = life
     for _, name in ipairs(TRACKED) do
         local original = _G[name]
         if type(original) == "function" then
+            local oneShot = name:find("^Execute") ~= nil
             env[name] = function(...)
                 local arguments = table.pack(...)
+                local handle, ran = nil, false
                 for index = 1, arguments.n do
                     local callback = arguments[index]
                     if type(callback) == "function" then
-                        arguments[index] = breaker(record, life, name, Logbook.guard(record.id, callback))
+                        local run = breaker(record, life, name, Logbook.guard(record.id, callback), not oneShot)
+                        arguments[index] = not oneShot and run or function(...)
+                            ran = true
+                            if handle ~= nil then life.actions[handle] = nil end
+                            return run(...)
+                        end
                     end
                 end
                 local results = table.pack(original(table.unpack(arguments, 1, arguments.n)))
                 if name == "RegisterHook" then
                     life.hooks[#life.hooks + 1] = { arguments[1], results[1], results[2] }
-                elseif results[1] ~= nil and (name:find("Delay") or name:find("Frames")) then
-                    life.actions[#life.actions + 1] = results[1]
+                elseif results[1] ~= nil and not ran and (name:find("Delay") or name:find("Frames")) then
+                    handle = results[1]
+                    life.actions[handle] = true
                 end
                 return table.unpack(results, 1, results.n)
             end
@@ -381,14 +480,19 @@ function Loader.unload(record)
         local ok, problem = pcall(cleanup)
         if not ok then log(record.id .. " cleanup failed: " .. tostring(problem)) end
     end
-    local unhooked, cancelled = 0, 0
+    local unhooked, cancelled, actions = 0, 0, 0
     for _, hook in ipairs(life.hooks) do
         if hook[2] and hook[3] and pcall(UnregisterHook, hook[1], hook[2], hook[3]) then unhooked = unhooked + 1 end
     end
-    for _, action in ipairs(life.actions) do
+    for action in pairs(life.actions) do
+        actions = actions + 1
         if type(action) == "number" and pcall(CancelDelayedAction, action) then cancelled = cancelled + 1 end
     end
-    log(string.format("unloaded %s: %d cleanups, %d of %d hooks, %d of %d loops", record.id, #life.cleanups, unhooked, #life.hooks, cancelled, #life.actions))
+    log(string.format("unloaded %s: %d cleanups, %d of %d hooks, %d of %d loops", record.id, #life.cleanups, unhooked, #life.hooks, cancelled, actions))
+    -- WHY: UE4SS keeps callbacks it cannot unregister (NotifyOnNewObject, key binds), and each one held
+    -- the old mod instance through its closure; dropping the slots and lists lets the instance be collected.
+    for _, slot in ipairs(life.slots) do slot.run = nil end
+    life.slots, life.hooks, life.actions, life.cleanups = {}, {}, {}, {}
     record.life = nil
 end
 
@@ -398,13 +502,24 @@ local function environment(record, api)
     local env = setmetatable({}, { __index = _G })
     env._G = env
     env.Hub = api
+    local warned = false
+    env.collectgarbage = function(option, ...)
+        local kept = GC_MODES[option]
+        if kept == nil then return collectgarbage(option, ...) end
+        if not warned then log(record.id .. ": kept the shared garbage collector settings over collectgarbage(\"" .. option .. "\")") end
+        warned = true
+        return kept
+    end
     local life = track(record, env)
     function api.onUnload(fn) life.cleanups[#life.cleanups + 1] = fn end
     if record.manifest.legacy then
         env.LoopAsync = function(delay, callback)
             local handle
             handle = env.LoopInGameThreadWithDelay(delay, function()
-                if callback() == true and handle then pcall(CancelDelayedAction, handle) end
+                if callback() == true and handle then
+                    pcall(CancelDelayedAction, handle)
+                    life.actions[handle] = nil
+                end
             end)
             return handle
         end
@@ -412,6 +527,7 @@ local function environment(record, api)
     end
     local cache = {}
     env.require = function(name)
+        if name == "MiseryModal" and api.modal ~= nil then return api.modal end
         local library = Loader.libraries[name]
         if library ~= nil then return library end
         if cache[name] ~= nil then return cache[name] end
@@ -425,6 +541,7 @@ local function environment(record, api)
         cache[name] = value
         return value
     end
+    if record.manifest.legacy == KIT then require("kitshim").install(env, record, api) end
     return env, entry
 end
 
@@ -450,7 +567,9 @@ end
 local OVERLAPS = {
     { reason = "both sort inventories", ids = { "MiseryStorage", "MF_AutoSortInventory", "UE4SS_AutoSortInventory" } },
     { reason = "both draw survival stats on the HUD", ids = { "MF_StatusBars", "UE4SS_HUD_Stats_Scanner", "UE4SS_ClassicTrailerHUD" } },
-    { reason = "both change how fast hunger and thirst drain", ids = { "MF_SlowerNeeds25", "MF_SlowerNeeds50", "MF_SlowerNeeds75" } },
+    { reason = "both change how fast hunger and thirst drain", ids = { "MiseryTuning", "MF_SlowerNeeds25", "MF_SlowerNeeds50", "MF_SlowerNeeds75" } },
+    { reason = "both change item stack sizes", ids = { "MiseryTuning", "MF_StackTweaks" } },
+    { reason = "both change weapon sway", ids = { "MiseryTuning", "MF_NoSway" } },
 }
 
 function Loader.findOverlaps()
@@ -502,6 +621,9 @@ function Loader.loadPending(makeApi)
                 elseif record.manifest.legacy == UE4SS and Loader.installedInUe4ss(record.manifest.folderName) then
                     record.status = "external"
                     record.problem = T("a copy in ue4ss\\Mods runs this mod; delete that copy to run it here")
+                elseif record.manifest.legacy == KIT and Loader.kitInUe4ss(record.manifest.folderName) then
+                    record.status = "external"
+                    record.problem = T("MiseryKit in ue4ss\\Mods runs this mod; remove its copy there to run it here")
                 elseif not Loader.isEnabled(record.id) then
                     record.status = "disabled"
                     record.problem = safeOff[record.id] and T(SAFE_MODE_TEXT) or nil
@@ -554,6 +676,9 @@ function Loader.reload(home, makeApi)
     end
     for _, folder in ipairs(Loader.localFolders(home)) do Loader.add(folder, "local") end
     Loader.loadPending(makeApi)
+    collectgarbage("collect")
+    collectgarbage("collect")
+    log(string.format("reload done, Lua heap %.0f KB after a full collection", collectgarbage("count")))
     local loaded, total = 0, 0
     for _, record in ipairs(records) do
         if record.source == "local" then
