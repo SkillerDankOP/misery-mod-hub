@@ -162,21 +162,43 @@ local function scanCorners(hud, now)
     end
 end
 
+local HOLDERS = {
+    NamedSlot = true, CanvasPanel = true, Overlay = true, VerticalBox = true, HorizontalBox = true, SizeBox = true, ScaleBox = true,
+    WidgetSwitcher = true, UniformGridPanel = true, GridPanel = true, WrapBox = true, ScrollBox = true, InvalidationBox = true, SafeZone = true,
+}
+local DRAWN_DEPTH = 8
+
+-- WHY: the game keeps an empty CheatMenuSlot over most of the left edge; counting holders that draw nothing
+-- pushed every top left panel off the bottom of the screen.
+local function drawn(widget, depth)
+    if not valid(widget) or not SHOWN[widget:GetVisibility()] or widget:GetRenderOpacity() <= 0 then return false end
+    if depth == 0 then return true end
+    local nested = MiseryUI.treeRoot(widget)
+    if nested then return drawn(nested, depth - 1) end
+    if not HOLDERS[MiseryUI.className(widget)] then return true end
+    for _, child in ipairs(MiseryUI.children(widget)) do
+        if drawn(child, depth - 1) then return true end
+    end
+    return false
+end
+
 local function extent(occupant)
     local widget, slot = occupant.widget, occupant.slot
-    if not SHOWN[widget:GetVisibility()] or widget:GetRenderOpacity() <= 0 or not valid(widget:GetParent()) then return 0 end
+    if not SHOWN[widget:GetVisibility()] or not valid(widget:GetParent()) then return 0 end
     local offsets, alignment = slot:GetOffsets(), slot:GetAlignment()
     local height = slot:GetAutoSize() and widget:GetDesiredSize().Y or offsets.Bottom
     if EDGES[occupant.edge].top then return offsets.Top + (1 - alignment.Y) * height end
     return alignment.Y * height - offsets.Top
 end
 
-local function measureCorners(hud)
+local function measureCorners(hud, used)
     scanCorners(hud, os.clock())
     local extents = {}
     for _, occupant in ipairs(corners.list) do
-        local reach = valid(occupant.widget) and valid(occupant.slot) and try(function() return extent(occupant) end)
-        if type(reach) == "number" and reach > (extents[occupant.edge] or 0) then extents[occupant.edge] = reach end
+        local reach = used[occupant.edge] and valid(occupant.widget) and valid(occupant.slot) and try(extent, occupant)
+        if type(reach) == "number" and reach > (extents[occupant.edge] or 0) and try(drawn, occupant.widget, DRAWN_DEPTH) then
+            extents[occupant.edge] = reach
+        end
     end
     corners.extents = extents
     return extents
@@ -203,7 +225,7 @@ function Layout.refresh()
     end
     if not view or next(stacks) == nil then return end
     local margin, gap = view.height * MARGIN_SHARE, view.height * GAP_SHARE
-    local occupied = valid(screen.hud) and measureCorners(screen.hud) or {}
+    local occupied = valid(screen.hud) and measureCorners(screen.hud, stacks) or {}
     for edge, list in pairs(stacks) do
         table.sort(list, function(a, b)
             if a.order ~= b.order then return a.order < b.order end
@@ -224,6 +246,41 @@ function Layout.refresh()
             offset = offset + measure(entry) + gap
         end
     end
+end
+
+local CONTAINER_CHECKS = { [1] = true, [3] = true, [8] = true }
+local pulse = { open = nil, paused = nil, frames = 0, gameplay = nil, listeners = {} }
+
+local function readOpen(inventory) return inventory.InventoryOpen end
+local function readPaused(gameplay, inventory) return gameplay:IsGamePaused(inventory) end
+
+function Layout.onScreen(run)
+    local entry = { run = run }
+    pulse.listeners[#pulse.listeners + 1] = entry
+    return { remove = function()
+        for index = #pulse.listeners, 1, -1 do
+            if pulse.listeners[index] == entry then table.remove(pulse.listeners, index) end
+        end
+    end }
+end
+
+function Layout.tick()
+    local inventory = player()
+    local open, paused = false, false
+    if inventory then
+        if not valid(pulse.gameplay) then pulse.gameplay = StaticFindObject("/Script/Engine.Default__GameplayStatics") end
+        open = try(readOpen, inventory) == true
+        paused = valid(pulse.gameplay) and try(readPaused, pulse.gameplay, inventory) == true
+    end
+    local changed = open ~= pulse.open or paused ~= pulse.paused
+    pulse.frames = changed and 0 or pulse.frames + 1
+    if not changed and not (open and CONTAINER_CHECKS[pulse.frames]) then return end
+    local before = cache.screen and cache.screen.container
+    pulse.open, pulse.paused = open, paused
+    cache.screenAt, cache.containerAt = -100, -100
+    Layout.refresh()
+    if not changed and cache.screen.container == before then return end
+    for _, entry in ipairs({ table.unpack(pulse.listeners) }) do entry.run(Layout.screen()) end
 end
 
 local function attach(entry, hud, widget)

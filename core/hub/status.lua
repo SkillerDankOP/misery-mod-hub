@@ -2,13 +2,15 @@ local MiseryUI = require("MiseryUI")
 local Loader = require("loader")
 local Settings = require("settings")
 local World = require("world")
+local Layout = require("layout")
 local CrashFind = require("crashfind")
+local Recovery = require("recovery")
 local T = require("lang").hub
 
 local Status = {}
 local valid, try = MiseryUI.valid, MiseryUI.try
 
-local POLL_SECONDS, TEXT_SCALE, MIN_SIZE, MAX_SIZE = 1, 0.6, 15, 20
+local POLL_SECONDS, SEARCH_SECONDS, TEXT_SCALE, MIN_SIZE, MAX_SIZE = 1, 0.25, 0.6, 15, 20
 local QUIET = { SpecifiedColor = { R = 0.78, G = 0.75, B = 0.68, A = 0.95 }, ColorUseRule = 0 }
 local SHADOW, SHADOW_OFFSET = { R = 0, G = 0, B = 0, A = 0.9 }, { X = 2, Y = 2 }
 local WARN = { SpecifiedColor = { R = 0.92, G = 0.65, B = 0.35, A = 1 }, ColorUseRule = 0 }
@@ -17,7 +19,7 @@ local PLACES = {
     main = {
         class = "BP_MainMenu_C", page = "BP_StartMenu",
         anchors = { Minimum = { X = 0, Y = 1 }, Maximum = { X = 0, Y = 1 } },
-        offsets = { Left = 28, Top = -20, Right = 900, Bottom = 48 }, alignment = { X = 0, Y = 1 }, justify = 0,
+        offsets = { Left = 28, Top = -20, Right = 680, Bottom = 48 }, alignment = { X = 0, Y = 1 }, justify = 0, wrap = 680,
     },
 }
 
@@ -66,6 +68,10 @@ function Status.lines()
             or T("Crash finder round %d: restart the game", finding.round)
     elseif finding then
         second = T("Crash finder finished; see Settings, Mods")
+    elseif Loader.paused then
+        second = T("The game crashed twice while starting, so mods are off until you restart; see Settings, Mods")
+    elseif Recovery.crashed and not World.player() then
+        second = T("The game crashed last time; if it happens again, see Settings, Mods")
     elseif Loader.hubUpdate then
         second = T("MISERY Mod Hub %s downloaded; restart the game to use it", Loader.hubUpdate)
     elseif Status.installOutdated() then
@@ -144,6 +150,7 @@ local function attach(menu, place, block)
     pcall(function() slot:SetAnchors(place.anchors) end)
     pcall(function() slot:SetOffsets(place.offsets) end)
     pcall(function() slot:SetAlignment(place.alignment) end)
+    pcall(function() slot:SetAutoSize(true) end)
     pcall(function() slot:SetZOrder(100) end)
     return true
 end
@@ -168,7 +175,8 @@ local function build(menu, place)
     pcall(function() block:SetShadowOffset(SHADOW_OFFSET) end)
     pcall(function() block:SetShadowColorAndOpacity(SHADOW) end)
     pcall(function() block:SetJustification(place.justify) end)
-    pcall(function() block:SetAutoWrapText(true) end)
+    pcall(function() block:SetAutoWrapText(place.wrap == nil) end)
+    if place.wrap then pcall(function() block.WrapTextAt = place.wrap end) end
     if not attach(menu, place, block) then return nil end
     pcall(function() block:SetVisibility(3) end)
     return { block = block, menu = menu, place = place, text = nil }
@@ -199,16 +207,18 @@ local function showOnPage(entry)
     end
 end
 
-function Status.poll()
+function Status.poll(urgent)
     for _, entry in pairs(state.shown) do
         if valid(entry.menu) and valid(entry.block) then showOnPage(entry) end
     end
-    if os.clock() - state.polledAt < POLL_SECONDS then return end
-    state.polledAt = os.clock()
     for key, entry in pairs(state.shown) do
         if not valid(entry.menu) or not valid(entry.block) then state.shown[key] = nil end
     end
-    local place = World.player() and PLACES.pause or PLACES.main
+    local now = os.clock()
+    local playing = World.player() ~= nil
+    if not urgent and now - (state.searchedAt or -100) < (playing and POLL_SECONDS or SEARCH_SECONDS) then return end
+    state.searchedAt = now
+    local place = playing and PLACES.pause or PLACES.main
     local menu = visibleMenu(place.class)
     if not menu then return end
     local key = menu:GetAddress()
@@ -218,12 +228,16 @@ function Status.poll()
         if not entry then return end
         state.shown[key] = entry
     end
+    if entry.text and os.clock() - state.polledAt < POLL_SECONDS then return end
+    state.polledAt = os.clock()
     refresh(entry)
+    showOnPage(entry)
 end
 
 function Status.start(context)
     state.context = context
-    LoopInGameThreadWithDelay(250, function() pcall(Status.poll) end)
+    LoopInGameThreadWithDelay(100, function() pcall(Status.poll) end)
+    Layout.onScreen(function(screen) if screen.paused then pcall(Status.poll, true) end end)
 end
 
 return Status

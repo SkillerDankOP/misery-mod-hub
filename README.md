@@ -1,5 +1,5 @@
-![](media/banner-0cf02be1c1.png)
-![](media/badges-en-26e55560df.png)
+![](media/banner-ca9ee9eef1.png)
+![](media/badges-en-05b4f9f537.png)
 
 The loader, mod manager and settings menu for MISERY mods. Install it once; every Hub mod you subscribe to loads and updates through the Workshop from then on.
 
@@ -28,10 +28,11 @@ The loader, mod manager and settings menu for MISERY mods. Install it once; ever
 - **Other mod formats**: Mods Framework, MiseryKit and plain UE4SS mods get a switch, the mod log and safe mode; MiseryKit mods also get their settings on the Mods page, without MiseryKit installed. The installer keeps MISERY UE4SS and adds the Hub next to it.
 - **Mod manager**: Settings, then Mods, in the main menu or the pause menu, lists each mod with its version and status. Switch mods on or off; the change applies after a restart.
 - **Status line**: the main and pause menus show the Hub version and anything that needs you, such as a stopped mod or a pending Install.cmd.
-- **Settings**: every mod's options on one page, built from the game's own menu widgets. Changes apply within a second.
+- **Settings**: every mod's options on one page, built from the game's own menu widgets. Changes apply within a second, and changed ones are marked so you can reset them one by one.
+- **Easier to read**: one text size and a high contrast switch for every mod panel that uses the Hub's look.
 - **Self-updating**: the Hub loads its own code from this item, so Workshop updates arrive without reinstalling. When Steam downloads an update mid-game, the Mods button says so.
-- **Safe mode**: a mod that crashes the game while loading twice in a row is switched off, with a note on the Mods page.
-- **Find the crashing mod**: when the game crashes later in play, a button on the Mods page switches half of your mods off per restart and asks whether it still crashed, until it names the mod; your own on and off choices come back afterwards.
+- **Safe mode**: a mod that crashes the game while loading twice in a row is switched off, with a note on the Mods page. If the game crashes twice in a row while starting for any other reason, the next start leaves all mods off once.
+- **Find the crashing mod**: when the game crashes later in play, a button on the Mods page narrows it down over a few restarts. It checks first that the game runs fine without mods, and names a mod only if the game crashes with that mod alone. Your own on and off choices come back afterwards.
 - **Mod log**: recent messages and errors from every Hub mod, readable in game on the Mods page.
 - **Workshop links**: Browse Workshop on the Mods page opens MISERY's Workshop in the Steam overlay, searching for what you typed; each Workshop mod's page links to its own Workshop page.
 - **English and Russian**: follows your Steam language, or pick one on the Mods page.
@@ -43,13 +44,17 @@ The loader, mod manager and settings menu for MISERY mods. Install it once; ever
 - [Survival Info: Base Board, Alerts, Crops, Fuel](https://steamcommunity.com/sharedfiles/filedetails/?id=3847287835)
 - [Map and Compass: Large Map, Mini-map, Markers](https://steamcommunity.com/sharedfiles/filedetails/?id=3847362725)
 - [Chronicle: Run Journal and Survival Stats](https://steamcommunity.com/sharedfiles/filedetails/?id=3847981590)
+- [Ambience: Horror Sounds for Night, Storms, Bunkers and Emissions](https://steamcommunity.com/sharedfiles/filedetails/?id=3861469394)
+- [Quick Use Wheel: Food, Drinks and Meds on a Key](https://steamcommunity.com/sharedfiles/filedetails/?id=3853765178)
+- [Survival Tuning: Needs Drain, Stack Size and Weapon Sway Sliders](https://steamcommunity.com/sharedfiles/filedetails/?id=3853765196)
+- [Zone Director: Distress Signals, Hunting Packs, Storm Fronts and Guarded Stashes](https://steamcommunity.com/sharedfiles/filedetails/?id=3853765212)
 - [Dev Tools: Inspector, Lua Console and Teleport for Modders](https://steamcommunity.com/sharedfiles/filedetails/?id=3853765158)
 
 ## For modders
 A Hub mod is a folder with a **misery-mod.lua** manifest and Lua scripts. Each mod gets a **Hub** table: settings on the Mods page (including rebindable keys and buttons), translations, data files, logging, dependencies, a hot reload key for local testing, and the UI kit these mods use to copy the game's own widgets and show game-style dialogs. Start with the [modding guide](docs/modding.md) and the HelloHub example in the source repo; NewMod.cmd next to it copies the example under your own id. Coming from the Mods Framework? The [porting guide](docs/porting.md) walks through the move.
 
 ## Trouble?
-Last checked in game on 2026-12-10 with game build 26823796 and Hub 1.14.1. The [troubleshooting guide](docs/troubleshooting.md) covers a missing Mods button, antivirus, game updates and resets.
+Last checked in game on 2026-12-23 with game build 26823796 and Hub 1.15.0. The [troubleshooting guide](docs/troubleshooting.md) covers a missing Mods button, antivirus, game updates and resets.
 
 ## Source and issues
 [github.com/SkillerDankOP/misery-mod-hub](https://github.com/SkillerDankOP/misery-mod-hub)

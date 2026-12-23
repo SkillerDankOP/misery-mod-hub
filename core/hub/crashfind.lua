@@ -20,7 +20,8 @@ local function read()
     if not text then return nil end
     local loaded = { round = 0 }
     for key, value in text:gmatch("([%w_]+)=([^\r\n]*)") do loaded[key] = value end
-    if not loaded.step then return nil end
+    local untested = not loaded.phase and loaded.step ~= "test"
+    if not loaded.step or untested then return nil end
     for _, key in ipairs(LISTS) do loaded[key] = split(loaded[key], key == "crashes" and "[^|]+" or "[^,]+") end
     loaded.round = tonumber(loaded.round) or 0
     loaded.confirmed = loaded.confirmed == "1"
@@ -29,7 +30,7 @@ end
 
 local function write()
     local lines = {}
-    for _, key in ipairs({ "step", "round", "session", "result" }) do
+    for _, key in ipairs({ "step", "phase", "round", "session", "result" }) do
         if state[key] ~= nil then lines[#lines + 1] = key .. "=" .. tostring(state[key]) end
     end
     lines[#lines + 1] = "confirmed=" .. (state.confirmed and "1" or "0")
@@ -60,9 +61,22 @@ local function restore()
     end
 end
 
+local function dependenciesFirst(ids, only)
+    local seen, list = {}, {}
+    local function visit(id)
+        if seen[id] or id == Loader.hubId or (only and not only[id]) then return end
+        seen[id] = true
+        local record = Loader.get(id)
+        for _, needed in ipairs(record and record.manifest and record.manifest.requires or {}) do visit(needed) end
+        list[#list + 1] = id
+    end
+    for _, id in ipairs(ids) do visit(id) end
+    return list
+end
+
 local function apply()
     local on = {}
-    for _, id in ipairs(state.innocent) do on[id] = true end
+    for _, id in ipairs(state.phase == "alone" and {} or state.innocent) do on[id] = true end
     for _, id in ipairs(state.testing) do on[id] = true end
     for _, entry in ipairs(state.original) do
         local id, was = entry:match("^([%w_]+):([01])$")
@@ -70,25 +84,29 @@ local function apply()
     end
 end
 
-local function advance()
-    local suspects = state.suspects
-    if #suspects == 0 then
-        state.step, state.testing = "clean", {}
-        restore()
-        return write()
-    end
-    if #suspects == 1 and state.confirmed then
-        state.step, state.result, state.testing = "found", suspects[1], {}
-        restore()
-        return write()
-    end
-    local half = math.ceil(#suspects / 2)
-    state.testing = {}
-    for index = 1, half do state.testing[index] = suspects[index] end
-    state.step, state.round, state.session = "test", state.round + 1, SESSION
+local function finish(step, result)
+    state.step, state.result, state.testing = step, result, {}
+    restore()
+    return write()
+end
+
+local function test(phase, testing)
+    state.step, state.phase, state.testing = "test", phase, testing
+    state.round, state.session = state.round + 1, SESSION
     state.crashes = CrashFind.crashReports()
     apply()
     return write()
+end
+
+-- WHY: halving alone names a mod for any crash, even one no mod causes, so a round with every mod off comes first
+-- and a round with only the suspect on comes last. Dependencies come first in suspects, so a half never lacks one.
+local function advance()
+    local suspects = state.suspects
+    if #suspects == 0 then return finish("clean") end
+    if #suspects == 1 then return test("alone", dependenciesFirst(suspects)) end
+    local testing = {}
+    for index = 1, math.ceil(#suspects / 2) do testing[index] = suspects[index] end
+    return test("half", testing)
 end
 
 function CrashFind.controllable()
@@ -121,12 +139,32 @@ function CrashFind.start()
     for _, record in ipairs(Loader.list()) do
         if record.status ~= "external" then original[#original + 1] = record.id .. ":" .. (Loader.isEnabled(record.id) and "1" or "0") end
     end
-    state = { round = 0, original = original, suspects = ids, innocent = {}, testing = {}, crashes = {}, confirmed = false }
-    return advance()
+    local on = {}
+    for _, id in ipairs(ids) do on[id] = true end
+    state = { round = 0, original = original, suspects = dependenciesFirst(ids, on), innocent = {}, testing = {}, crashes = {}, confirmed = false }
+    return test("none", {})
 end
 
 function CrashFind.answer(crashed)
     if not CrashFind.restarted() then return false, "restart the game first" end
+    if not state.phase then
+        local ids, on = {}, {}
+        for _, entry in ipairs(state.original) do
+            local id = entry:match("^([%w_]+):1$")
+            if id then ids[#ids + 1], on[id] = id, true end
+        end
+        state.suspects, state.innocent, state.confirmed = dependenciesFirst(ids, on), {}, false
+        return test("none", {})
+    end
+    if state.phase == "none" then
+        if crashed then return finish("outside") end
+        return advance()
+    end
+    if state.phase == "alone" then
+        if crashed then return finish("found", state.suspects[1]) end
+        if state.confirmed then return finish("unclear", state.suspects[1]) end
+        return finish("clean")
+    end
     if crashed then
         state.suspects, state.confirmed = state.testing, true
     else
@@ -139,7 +177,7 @@ function CrashFind.answer(crashed)
         for _, id in ipairs(state.suspects) do
             if not tested[id] then rest[#rest + 1] = id end
         end
-        state.suspects, state.confirmed = rest, false
+        state.suspects = rest
     end
     return advance()
 end

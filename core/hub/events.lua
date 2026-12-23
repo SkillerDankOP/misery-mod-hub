@@ -13,9 +13,10 @@ local HOOK_PATHS = {
     save = "/Game/SurvivalGameKitV2/Blueprints/Saving/BP_SaveSystem.BP_SaveSystem_C:SaveGame",
     stat = INVENTORY .. ":AddStat",
 }
-local NAMES = { "load", "respawn", "death", "save", "day", "emission", "stat" }
+local NAMES = { "load", "respawn", "death", "save", "day", "emission", "stat", "zone", "emissionNear" }
+local NEAR_SECONDS = 120
 
-local handlers, hooks, cache = {}, {}, {}
+local handlers, hooks = {}, {}
 for _, name in ipairs(NAMES) do handlers[name] = {} end
 local world = { key = nil, slot = nil, serial = 0, loads = 0, load = nil, loadedAt = -100, lastDay = nil, lastEmissions = nil }
 local rawPrint = rawget(_G, "MiseryHubPrint") or print
@@ -29,16 +30,7 @@ local function copy(value)
     return result
 end
 
-local function instance(name)
-    local object = cache[name]
-    if valid(object) then return object end
-    for _, candidate in ipairs(FindAllOf(name) or {}) do
-        if valid(candidate) and not (try(function() return candidate:GetFullName() end) or "Default__"):find("Default__", 1, true) then
-            cache[name] = candidate
-            return candidate
-        end
-    end
-end
+local instance = World.instance
 
 local function call(entry, payload)
     if not entry.live then return end
@@ -118,6 +110,7 @@ local function readWorld()
     local hud = player and try(function() return player.PlayerHUD end)
     if not valid(pawn) or not valid(hud) then return nil end
     local client, slot = World.client(pawn), nil
+    local level = try(function() return pawn:GetWorld():GetAddress() end) or 0
     if client then
         slot = World.coopSlot(pawn)
         if not slot then return nil end
@@ -125,16 +118,17 @@ local function readWorld()
         local system = instance("BP_SaveSystem_C")
         if not system then return nil end
         if try(function() return system.FirstLoadDone end) ~= true then
-            -- WHY: a new game loads no save, so FirstLoadDone stays false until the player saves and reloads.
+            -- WHY: FirstLoadDone stays false in a new game until its save is loaded, and its first save turns
+            -- LoadSaveGame on; the same pawn, or the next one after a death, still belongs to that game.
             local game = instance("BP_SGKGameInstance_C")
             local fresh = game and try(function() return game.LoadSaveGame end) == false
-            if not fresh or try(function() return system.Loading end) ~= false then return nil end
+            local known = world.level == level and (world.died == true or world.pawn == pawn:GetAddress())
+            if not (fresh or known) or try(function() return system.Loading end) ~= false then return nil end
         end
         slot = try(function() return system.SlotName:ToString() end)
         slot = (slot and slot ~= "") and slot or "default"
     end
-    local level = try(function() return pawn:GetWorld():GetAddress() end) or 0
-    return pawn:GetAddress() .. ":" .. slot, slot, level, client
+    return pawn:GetAddress() .. ":" .. slot, slot, level, client, pawn:GetAddress()
 end
 
 local function deliverLoads()
@@ -184,13 +178,38 @@ local function stepEmission(now)
     if last and count == last + 1 and not settling(now) then emit("emission", { slot = world.slot, count = count }) end
 end
 
+local function stepZone()
+    if #handlers.zone == 0 then
+        world.lastZone = nil
+        return
+    end
+    local zone = World.zone()
+    if not zone then return end
+    local last = world.lastZone
+    world.lastZone = zone
+    if last and (last.kind ~= zone.kind or last.level ~= zone.level) then
+        emit("zone", { slot = world.slot, zone = zone, from = last })
+    end
+end
+
+local function stepNear()
+    if #handlers.emissionNear == 0 then
+        world.lastLeft = nil
+        return
+    end
+    local state = World.state()
+    local left, last = state and state.emission, world.lastLeft
+    world.lastLeft = left
+    if left and last and last > NEAR_SECONDS and left <= NEAR_SECONDS then emit("emissionNear", { slot = world.slot, left = left }) end
+end
+
 function Events.poll()
     local now = os.clock()
-    local key, slot, level, client = readWorld()
+    local key, slot, level, client, pawn = readWorld()
     if not key then
         if world.key then
             world.key = nil
-            cache = {}
+            World.forget()
         end
         return
     end
@@ -200,12 +219,12 @@ function Events.poll()
         -- swap makes it a respawn, so the death hook stays attached even when no mod listens for deaths.
         respawned = world.died == true and world.slot == slot and world.level == level
         world.died = false
-        world.key, world.slot, world.level, world.loadedAt = key, slot, level, now
+        world.key, world.slot, world.level, world.pawn, world.loadedAt = key, slot, level, pawn, now
         if not respawned then
             world.loads = world.loads + 1
             world.serial = world.serial + 1
             world.load = { slot = slot, first = world.loads == 1, client = client }
-            world.lastDay, world.lastEmissions = nil, nil
+            world.lastDay, world.lastEmissions, world.lastZone, world.lastLeft = nil, nil, nil, nil
         end
     end
     for name in pairs(HOOK_PATHS) do
@@ -215,6 +234,8 @@ function Events.poll()
     if respawned then emit("respawn", { slot = slot }) end
     stepDay(now)
     stepEmission(now)
+    stepZone()
+    stepNear()
 end
 
 function Events.on(owner, name, fn)

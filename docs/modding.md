@@ -41,7 +41,10 @@ The manifest runs in an empty sandbox, so keep it to plain values.
 ## 4. The Hub API
 | Member | What it does |
 |---|---|
-| Hub.version, Hub.api | Hub version string and API level (11). |
+| Hub.version, Hub.api | Hub version string and API level (12). |
+| Hub.zone() | Where the player stands: {kind, hub, base, safe, level}, with kind "hub", "base", "zone" or "wild"; nil while no world is loaded. Cheap to call often. API level 12. |
+| Hub.world() | The clock, night, day, weather, rain and emission (seconds until the next one); nil while no world is loaded. API level 12. |
+| Hub.view | Panels in the game's style from plain rows of text; see section 7. API level 12. |
 | Hub.mod | A copy of your manifest. |
 | Hub.log(message) | Writes *[<your id>] message* to UE4SS.log and the Mod log. |
 | Hub.dataPath(name) | Full path for your own file: %LOCALAPPDATA%\MISERY\Saved\MiseryMods.<id>.<name>. Survives updates and reinstalls. |
@@ -77,6 +80,8 @@ handle.off()                                                -- stop listening
 - **save**: the game saved. *slot* is the slot written; an autosave's ends in _Auto.
 - **day**: the in-game day changed. *day* is the day of the year (1 to 360), *passed* how many days went by (1 to 30).
 - **emission**: the player lived through an emission. *count* is the new total for the save.
+- **emissionNear**: the next emission is two minutes away. *left* is the time in seconds (API level 12).
+- **zone**: the player moved to another kind of place. *zone* and *from* look like Hub.zone() (API level 12).
 - **stat**: the game added to one of the player's stats. *name* such as "WOLF_KILLED", *amount*.
 Every event also carries *slot*. Day and emission stay quiet for 10 seconds after a load or respawn, so values the game restores never count as new. Handlers run on the game thread; an error is logged under your mod and never stops other mods' handlers. Handlers are removed when your mod unloads.
 
@@ -149,6 +154,14 @@ Hub.modal.open({
 ```
 *choices = { { label = "Expedition", value = "exp" }, ... }* with *value* shows a list to pick from instead (without range); onConfirm gets the picked value and *format* fills the subtitle for it. API level 5.
 Hub.modal.isOpen(), Hub.modal.close(), Hub.modal.choose(value) and Hub.modal.confirm() are there too; the Hub handles input while it is open. isOpen() sees any mod's dialog, but close, choose and confirm act only on a dialog your mod opened. Pass cancel = false for a dialog with one button.
+
+**Hub.view** (API level 12) is the quickest way to a panel. It takes rows of text, looks like the game and follows the player's text size and contrast settings:
+```lua
+local panel = Hub.view.panel({ id = "status", title = "My mod", edge = "right" })   -- same options as Hub.layout.panel
+panel.show({ { text = "Base", tone = "heading", step = "heading" }, { text = "Stove: Out of fuel", tone = "danger" }, "Plain text" })
+panel.hide()
+```
+Call show again whenever something changes; only rows that differ are redrawn. Hub.view.tones() lists the colours. The Text styles page in Dev Tools shows them all.
 
 **Hub.layout** (API level 6) keeps panels from different mods apart. Build your widget as usual, then let the Hub place and show it:
 ```lua

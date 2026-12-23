@@ -7,7 +7,8 @@ local Loader = { libraries = {}, manifest = "misery-mod.lua", hubId = "MiseryMod
 local records, byId, disabled = {}, {}, nil
 local DISABLED_FILE = "hub.disabled.txt"
 local LOADING_FILE, STRIKES_FILE, STRIKE_LIMIT = "hub.loading.txt", "hub.crashes.txt", 2
-local SAFE_MODE_TEXT = "switched off after crashing the game while loading twice in a row; turn it on to try again"
+local SAFE_MODE_TEXT = "switched off because the game closed while loading this mod twice in a row; turn it on to try again"
+local PAUSED_TEXT = "off for this session only, because the game crashed twice in a row while starting; restart the game to load it again"
 local STOPPED_TEXT, FAILURE_LIMIT = "part of this mod stopped after repeated errors; restart the game to try again, and see the mod log", 20
 
 local function log(message) print("[MiseryModHub] " .. message .. "\n") end
@@ -43,6 +44,7 @@ function Loader.checkCrash()
         log(crashed .. " " .. SAFE_MODE_TEXT)
     end
     saveStrikes()
+    return safeOff[crashed] == true
 end
 
 local function settleStrike(id)
@@ -416,12 +418,16 @@ local TRACKED = {
     "RegisterConsoleCommandGlobalHandler", "RegisterProcessConsoleExecPostHook", "RegisterCustomEvent",
 }
 
+-- WHY: UE4SS writes any value a hook returns over the game function's own result, so a stopped callback returns
+-- nothing; only these registrations want an answer (true drops the listener, false leaves the command to others).
+local STOPPED_ANSWER = { NotifyOnNewObject = true, RegisterConsoleCommandHandler = false, RegisterConsoleCommandGlobalHandler = false }
+
 local function breaker(record, life, name, guarded, kept)
     local failures, stopped = 0, false
     local slot = { run = guarded }
     if kept then life.slots[#life.slots + 1] = slot end
     return function(...)
-        if not life.alive or stopped or not slot.run then return true end
+        if not life.alive or stopped or not slot.run then return STOPPED_ANSWER[name] end
         local results = table.pack(pcall(slot.run, ...))
         if results[1] then
             failures = 0
@@ -525,30 +531,43 @@ local function environment(record, api)
         end
         env.ExecuteAsync = function(callback) return env.ExecuteInGameThread(callback) end
     end
-    local cache = {}
+    local cache, sources = {}, {}
+    local function pathOf(name) return base .. "\\" .. tostring(name):gsub("%.", "\\") .. ".lua" end
+    -- WHY: Steam can replace a Workshop folder during play, and a module required after that came from the new
+    -- version; every module named in the mod's own code is read before it runs, so one session is one version.
+    local function preload(text)
+        for name in text:gmatch("require%s*%(?%s*[\"']([%w_%.%-/]+)[\"']") do
+            local path = pathOf(name)
+            if sources[path] == nil and Loader.libraries[name] == nil then
+                sources[path] = Settings.readFile(path) or false
+                if sources[path] then preload(sources[path]) end
+            end
+        end
+    end
     env.require = function(name)
         if name == "MiseryModal" and api.modal ~= nil then return api.modal end
         local library = Loader.libraries[name]
         if library ~= nil then return library end
         if cache[name] ~= nil then return cache[name] end
-        local path = base .. "\\" .. tostring(name):gsub("%.", "\\") .. ".lua"
-        local text = Settings.readFile(path)
+        local path = pathOf(name)
+        local text = sources[path] or Settings.readFile(path)
         if not text then return require(name) end
         local chunk, why = load(text, "@" .. path, "t", env)
         if not chunk then error(why, 2) end
         local value = chunk(name)
         if value == nil then value = true end
-        cache[name] = value
+        cache[name], sources[path] = value, nil
         return value
     end
     if record.manifest.legacy == KIT then require("kitshim").install(env, record, api) end
-    return env, entry
+    return env, entry, preload
 end
 
 local function run(record, makeApi)
-    local env, entry = environment(record, makeApi(record))
+    local env, entry, preload = environment(record, makeApi(record))
     local text = Settings.readFile(entry)
     if not text then error("entry not found: " .. entry) end
+    preload(text)
     local chunk, why = load(text, "@" .. entry, "t", env)
     if not chunk then error(why) end
     chunk()
@@ -627,6 +646,9 @@ function Loader.loadPending(makeApi)
                 elseif not Loader.isEnabled(record.id) then
                     record.status = "disabled"
                     record.problem = safeOff[record.id] and T(SAFE_MODE_TEXT) or nil
+                elseif Loader.paused then
+                    record.status = "disabled"
+                    record.problem = T(PAUSED_TEXT)
                 elseif record.manifest.hub and Loader.older(Loader.hubVersion or "0", record.manifest.hub) then
                     record.status = "outdated"
                     record.problem = T("needs MISERY Mod Hub %s or newer", record.manifest.hub)
@@ -636,8 +658,16 @@ function Loader.loadPending(makeApi)
                     if ready then
                         Settings.writeFile(Settings.dataPath(LOADING_FILE), record.id .. "\n")
                         local ok, problem = pcall(run, record, makeApi)
-                        os.remove(Settings.dataPath(LOADING_FILE))
-                        if ok then settleStrike(record.id) end
+                        if not os.remove(Settings.dataPath(LOADING_FILE)) then
+                            local marker = io.open(Settings.dataPath(LOADING_FILE), "w")
+                            if marker then marker:close() end
+                        end
+                        if ok then
+                            settleStrike(record.id)
+                        else
+                            Loader.unload(record)
+                            Settings.unregister(record.id)
+                        end
                         record.status = ok and "loaded" or "error"
                         record.problem = not ok and tostring(problem) or nil
                         log((ok and "loaded " or "failed ") .. record.id .. " " .. record.version .. " (" .. record.source .. ")" .. (ok and "" or (": " .. record.problem)))

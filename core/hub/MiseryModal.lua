@@ -4,7 +4,7 @@ local World = require("world")
 local Modal = {}
 local valid, try = MiseryUI.valid, MiseryUI.try
 
-local VISIBLE, COLLAPSED = 0, 1
+local VISIBLE, COLLAPSED, CENTER = 0, 1, 2
 local state = { hud = nil, ui = nil, spec = nil, value = nil, edges = {} }
 
 local function field(object, name)
@@ -214,6 +214,33 @@ local function cancelFrame(ui)
     return box
 end
 
+local function centerConfirm(ui, alone)
+    local box = ui.map.YesButton
+    local row = valid(box) and try(function() return box:GetParent() end)
+    while valid(row) and MiseryUI.className(row) ~= "HorizontalBox" do
+        box = row
+        row = try(function() return box:GetParent() end)
+    end
+    if not valid(row) then return end
+    if not ui.buttonRow then
+        ui.buttonRow = { align = try(function() return row.Slot.HorizontalAlignment end) or 0, padding = MiseryUI.structValue(box.Slot, "Padding", "margin"), others = {} }
+        for _, child in ipairs(MiseryUI.children(row)) do
+            if child:GetAddress() ~= box:GetAddress() then
+                ui.buttonRow.others[#ui.buttonRow.others + 1] = { widget = child, visibility = child:GetVisibility() }
+            end
+        end
+    end
+    local saved = ui.buttonRow
+    for _, other in ipairs(saved.others) do
+        if valid(other.widget) then pcall(function() other.widget:SetVisibility(alone and COLLAPSED or other.visibility) end) end
+    end
+    pcall(function() row.Slot:SetHorizontalAlignment(alone and CENTER or saved.align) end)
+    if saved.padding then
+        local left = alone and 0 or saved.padding.Left
+        pcall(function() box.Slot:SetPadding({ Left = left, Top = saved.padding.Top, Right = saved.padding.Right, Bottom = saved.padding.Bottom }) end)
+    end
+end
+
 function Modal.open(hud, spec)
     if spec == nil and type(hud) == "table" then hud, spec = nil, hud end
     hud = valid(hud) and hud or playerHud()
@@ -238,6 +265,7 @@ function Modal.open(hud, spec)
     MiseryUI.setText(ui.map.TextBlock_2, spec.cancel or "No")
     local cancelBox = cancelFrame(ui)
     if cancelBox then pcall(function() cancelBox:SetVisibility(spec.cancel == false and COLLAPSED or ui.cancelVisibility) end) end
+    centerConfirm(ui, spec.cancel == false)
     if not valid(ui.optionSource) then ui.optionSource = optionTemplate(hud) end
     MiseryUI.clear(ui.presetRow)
     ui.presets = {}
@@ -360,7 +388,13 @@ function Modal.poll()
         if type(raw) == "number" and clamp(raw, spec.range) ~= state.value then setValue(raw) else showValue() end
     elseif #ui.choices > 0 then
         for index, choice in ipairs(ui.choices) do
-            if pressed("choice" .. index, choice.button) then state.value = choice.value end
+            if pressed("choice" .. index, choice.button) then
+                state.value = choice.value
+                if spec.instant then
+                    Modal.confirm()
+                    return
+                end
+            end
         end
         showChoice()
     end

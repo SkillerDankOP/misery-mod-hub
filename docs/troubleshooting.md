@@ -13,7 +13,7 @@ Most problems come down to the Hub not being installed, a download not finished,
 4. *hub core not found*: you are not subscribed to MISERY Mod Hub, or it is still downloading. Subscribe, wait for Steam to finish, restart the game. With the Nexus Mods download, unzip it into ue4ss\Mods again so MiseryModHub\core is there.
 
 ## Antivirus removed a file
-UE4SS starts through a file called **dwmapi.dll** next to the game's exe, which some antivirus tools flag. The Hub ships the official UE4SS 4.0.0 release unchanged. Restore the file from quarantine, add an exception for the game folder, and run Install.cmd again.
+UE4SS starts through a file called **dwmapi.dll** next to the game's exe, which some antivirus tools flag. The Hub ships the official UE4SS 4.0.0 release unchanged. Add an exception for the game folder and run Install.cmd again to put the file back.
 
 ## The game crashes at start after a game update
 A game update can break UE4SS until it is updated. Run **Uninstall.cmd** from the Hub's folder to play without mods, and install again once the Hub page reports a fix. Your settings stay where they are.
@@ -32,10 +32,12 @@ The Mods page lists every mod with its status. Click the status to open that mod
 ## Find the mod that crashes the game
 When the game crashes with mods on and you cannot tell which one is to blame, let the Hub find it:
 1. Open Settings, then Mods, scroll down to **Find the crashing mod**, click Start and click again to confirm.
-2. The Hub switches half of the mods that are on off. Restart the game and play until the crash usually happens.
-3. Open the Mods page again and answer **Crashed** or **No crash**. If the game wrote a crash report in that session, the page says so. The Hub switches the next half and asks you to restart again.
-4. After a few rounds (four for ten mods, five for twenty) the page names the mod. After the next restart every mod is on or off as you had it; switch the named mod off on its page, or report the crash to its author.
-**Cancel and restore my mods** stops the search at any point and puts your choices back. The search covers Hub mods, Mods Framework items, plain UE4SS items and MiseryKit mods alike; mods that something else runs (Elsewhere) stay out of it. If the game ran fine in the last round, the crash needs several mods together or does not come from a mod. The progress survives restarts in %LOCALAPPDATA%\MISERY\Saved\MiseryMods.hub.crashfind.txt.
+2. In the first round all mods are off. Restart the game and play until the crash usually happens. If it still crashes, none of these mods is to blame and the search ends there.
+3. Open the Mods page again and answer **Crashed** or **No crash**. If the game wrote a crash report in that session, the page says so. From then on the Hub switches half of the suspects on per round and asks you to restart again.
+4. The last suspect gets a round on its own. Only if the game crashes then does the page name it. Expect about six rounds for ten mods and seven for twenty. After the next restart every mod is on or off as you had it. Switch the named mod off on its page, or send its author a report from there.
+Play long enough each round. If the crash only happens now and then, one early **No crash** can clear the wrong mod. The search then ends with no clear answer, and you can run it again. If Hub 1.14.0 or 1.14.1 named a mod for you, run the search again too, because those versions named a mod even when none was at fault.
+
+**Cancel and restore my mods** stops the search at any point and puts your choices back. The search covers Hub mods, Mods Framework items, plain UE4SS items and MiseryKit mods alike; mods that something else runs (Elsewhere) stay out of it. The progress survives restarts in %LOCALAPPDATA%\MISERY\Saved\MiseryMods.hub.crashfind.txt.
 
 ## A mod I just added does not show up
 The Hub checks for finished downloads for two minutes after the game starts. If Steam took longer, restart the game. A mod downloaded from Nexus Mods goes into the Hub's mods folder (MiseryModHub\mods), one folder per mod, before the game starts.

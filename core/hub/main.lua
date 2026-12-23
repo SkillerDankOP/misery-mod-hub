@@ -2,8 +2,8 @@ local context = ...
 
 pcall(os.setlocale, ".UTF8", "ctype")
 
-local HUB_API = 11
-local RESCAN_SECONDS, RESCAN_LIMIT, UPDATE_CHECK_SECONDS = 15, 8, 120
+local HUB_API = 12
+local RESCAN_SECONDS, RESCAN_LIMIT, UPDATE_CHECK_SECONDS, SCREEN_TICK_SECONDS = 15, 8, 120, 1 / 60
 
 local function log(message) print("[MiseryModHub] " .. message .. "\n") end
 
@@ -32,6 +32,7 @@ local Loader = coreRequire("loader")
 local Keys = coreRequire("keys")
 local Lang = coreRequire("lang")
 local Layout = coreRequire("layout")
+local View = coreRequire("view")
 local Actions = coreRequire("actions")
 local Events = coreRequire("events")
 local World = coreRequire("world")
@@ -56,6 +57,16 @@ function devTools.log(limit)
         list[#list + 1] = { time = entry.time, source = entry.source, text = entry.text, severity = entry.severity }
     end
     return list
+end
+
+local function guarded(id, name, fn)
+    local run, reported = Logbook.guard(id, fn), false
+    return function(...)
+        local ok, problem = pcall(run, ...)
+        if ok or reported then return end
+        reported = true
+        print("[" .. id .. "] " .. name .. " failed: " .. tostring(problem) .. "\n")
+    end
 end
 
 local function makeApi(record)
@@ -94,12 +105,26 @@ local function makeApi(record)
         release = function(id) Layout.release(record.id .. ":" .. tostring(id)) end,
         reserve = function(id, edge, share) id = record.id .. ":" .. tostring(id); track("reserves", id); return Layout.reserve(id, edge, share) end,
         unreserve = function(id) Layout.unreserve(record.id .. ":" .. tostring(id)) end,
+        onScreen = function(fn)
+            assert(type(fn) == "function", "Hub.layout.onScreen needs a function")
+            local handle = Layout.onScreen(guarded(record.id, "onScreen", fn))
+            track("panels", handle)
+            return handle
+        end,
         panel = function(spec)
             local copy = {}
             for key, value in pairs(spec) do copy[key] = value end
             copy.id = record.id .. ":" .. tostring(spec.id)
             copy.title = spec.title or record.name
             local handle = Layout.panel(copy)
+            track("panels", handle)
+            return handle
+        end,
+    }
+    api.view = {
+        color = View.color, tones = View.tones,
+        panel = function(spec)
+            local handle = View.panel(api.layout.panel(spec), spec)
             track("panels", handle)
             return handle
         end,
@@ -122,6 +147,8 @@ local function makeApi(record)
     }
     api.player = World.player
     api.slot = Events.slot
+    api.zone = World.zone
+    api.world = World.state
     function api.notify(text, color) return Layout.notify(text, color) end
     function api.share(value) record.shared = value end
     function api.shared(id)
@@ -152,6 +179,8 @@ local hubSchema = {
     title = "MISERY Mod Hub",
     translate = T,
     { key = "language", label = "Language", type = "choice", default = "auto", choices = languages, restart = true },
+    { key = "textSize", label = "Mod text size", type = "number", min = 0.8, max = 1.6, step = 0.05, default = 1, display = "percent" },
+    { key = "strongText", label = "High contrast mod text", type = "toggle", default = false },
     { key = "openLog", label = "UE4SS log", type = "button", text = "Open" },
     { key = "diagnostics", label = "Report for bug reports", type = "button", text = "Save" },
 }
@@ -160,6 +189,9 @@ if Loader.devCopy and #localFolders > 0 then
     table.insert(hubSchema, { key = "reloadNow", label = "Reload local mods now", type = "button", text = "Reload" })
 end
 local hubSettings = Settings.register(Loader.hubId, "MISERY Mod Hub", hubSchema)
+local function configureView() View.configure(hubSettings.textSize, hubSettings.strongText == true) end
+hubSettings.onChange(configureView)
+configureView()
 local function ue4ssFolder()
     local win64 = context.home:match("^(.*)\\UE4SSMods\\[^\\]+$")
     local target = win64 and (Settings.readFile(win64 .. "\\override.txt") or ""):match("^%s*(.-)%s*$")
@@ -201,7 +233,7 @@ if Loader.devCopy and #localFolders > 0 then
     hubSettings.onPress("reloadKey", devTools.reload)
     hubSettings.onPress("reloadNow", devTools.reload)
 end
-Loader.checkCrash()
+coreRequire("recovery").begin(Loader.checkCrash())
 for _, folder in ipairs(localFolders) do Loader.add(folder, "local") end
 addWorkshop(context.workshop)
 addWorkshop(devWorkshopFolders())
@@ -275,7 +307,14 @@ if Settings.readFile(context.core .. "\\dev.txt") then
     end)
 end
 LoopInGameThreadWithDelay(UPDATE_CHECK_SECONDS * 1000, function() pcall(Loader.checkUpdates, context.core, HUB_VERSION) end)
+local screenTick = guarded(Loader.hubId, "screen check", Layout.tick)
+local screenAt = -100
 LoopInGameThreadAfterFrames(1, function()
+    local now = os.clock()
+    if now - screenAt >= SCREEN_TICK_SECONDS then
+        screenAt = now
+        screenTick()
+    end
     if MiseryModal.isOpen() then pcall(MiseryModal.poll) end
 end)
 

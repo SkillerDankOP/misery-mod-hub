@@ -146,7 +146,13 @@ if [ -f "$ue4ss/UE4SS.dll" ] && [ -n "$running" ] && [ "$running" -lt 4 ]; then
     done < <(payload_files "$files_from")
     echo "Upgraded UE4SS $running.x to 4.0.0 ($replaced files; replaced files kept as *.pre4, your mods in ue4ss/Mods kept)."
 elif [ -f "$ue4ss/UE4SS.dll" ]; then
-    echo 'UE4SS is already installed; keeping it.'
+    if [ -f "$win64/dwmapi.dll" ]; then
+        echo 'UE4SS is already installed; keeping it.'
+    else
+        files_from="$(ue4ss_source)"
+        cp -f "$files_from/dwmapi.dll" "$win64/dwmapi.dll"
+        echo 'Repaired UE4SS: put back dwmapi.dll, which starts it.'
+    fi
 elif [ -n "$external" ]; then
     outside="$(ue4ss_major "$external")"
     if [ -n "$outside" ] && [ "$outside" -lt 4 ]; then echo "Warning: UE4SS in $external is older than 4.0.0, which MISERY Mod Hub needs; update it there."; fi
@@ -154,14 +160,14 @@ elif [ -n "$external" ]; then
 else
     files_from="$(ue4ss_source)"
     mkdir -p "$ue4ss"
-    copied=()
     while IFS= read -r relative; do
+        case "$relative" in ue4ss/Mods/*|ue4ss/UE4SS-settings.ini) if [ -e "$win64/$relative" ]; then continue; fi ;; esac
+        printf '%s\r\n' "${relative//\//\\}" >> "$record"
         mkdir -p "$(dirname "$win64/$relative")"
         cp -f "$files_from/$relative" "$win64/$relative"
-        copied+=("${relative//\//\\}")
     done < <(payload_files "$files_from")
-    printf '%s\r\n' "${copied[@]}" > "$record"
-    echo "Installed UE4SS (${#copied[@]} files)."
+    sort -u -o "$record" "$record"
+    echo 'Installed UE4SS.'
 fi
 
 mkdir -p "$hub/Scripts" "$hub/fonts" "$hub/mods"

@@ -83,6 +83,14 @@ function Get-Ue4ssSource {
     return $folder
 }
 
+function Test-Ue4ssLoader([string]$win64) {
+    foreach ($file in Get-ChildItem -LiteralPath $win64 -Filter '*.dll' -File | Where-Object { $_.Length -lt 2MB }) {
+        try { $bytes = [IO.File]::ReadAllBytes($file.FullName) } catch { continue }
+        if ([Text.Encoding]::Unicode.GetString($bytes).Contains('UE4SS.dll') -or [Text.Encoding]::ASCII.GetString($bytes).Contains('UE4SS.dll')) { return $true }
+    }
+    return $false
+}
+
 function Invoke-Install {
     $game = Find-Game
     $win64 = Join-Path $game 'MISERY\Binaries\Win64'
@@ -124,6 +132,8 @@ function Invoke-Install {
         return
     }
 
+    $loader = Join-Path $win64 'dwmapi.dll'
+    $blocked = "UE4SS files were removed right after they were copied, usually by an antivirus. Add an exception for $win64 and run Install.cmd again."
     $running = Get-Ue4ssVersion $ue4ss
     if ((Test-Path -LiteralPath (Join-Path $ue4ss 'UE4SS.dll')) -and $running -and $running.Major -lt 4) {
         $source = Get-Ue4ssSource
@@ -140,22 +150,32 @@ function Invoke-Install {
         }
         Write-Host "Upgraded UE4SS $running to 4.0.0 ($replaced files; replaced files kept as *.pre4, your mods in ue4ss\Mods kept)."
     } elseif (Test-Path -LiteralPath (Join-Path $ue4ss 'UE4SS.dll')) {
-        Write-Host 'UE4SS is already installed; keeping it.'
+        if (Test-Ue4ssLoader $win64) {
+            Write-Host 'UE4SS is already installed; keeping it.'
+        } else {
+            Copy-Item -LiteralPath (Join-Path (Get-Ue4ssSource) 'dwmapi.dll') -Destination $loader -Force
+            if (-not (Test-Path -LiteralPath $loader)) { throw $blocked }
+            Write-Host "Repaired UE4SS: put back dwmapi.dll, which starts it. If it goes missing again, add an antivirus exception for $win64."
+        }
     } elseif ($external) {
+        if (-not (Test-Ue4ssLoader $win64)) { Write-Host "Warning: dwmapi.dll, which starts UE4SS, is missing from $win64. Run the installer of the mod that UE4SS came with again." }
         $outside = Get-Ue4ssVersion $external
         if ($outside -and $outside.Major -lt 4) { Write-Host "Warning: UE4SS $outside in $external is older than 4.0.0, which MISERY Mod Hub needs; update it there." }
         Write-Host "UE4SS from $external is in use (for example MISERY UE4SS); keeping it and adding the Hub next to it."
     } else {
         $source = Get-Ue4ssSource
-        $copied = @()
+        New-Item -ItemType Directory -Force -Path $ue4ss | Out-Null
         foreach ($file in Get-ChildItem -LiteralPath $source -Recurse -File) {
             $relative = $file.FullName.Substring($source.Length + 1)
             $target = Join-Path $win64 $relative
+            if (($relative -like 'ue4ss\Mods\*' -or $relative -eq 'ue4ss\UE4SS-settings.ini') -and (Test-Path -LiteralPath $target)) { continue }
+            Add-Content -LiteralPath $record -Value $relative
             New-Item -ItemType Directory -Force -Path (Split-Path -Parent $target) | Out-Null
             Copy-Item -LiteralPath $file.FullName -Destination $target -Force
-            $copied += $relative
         }
+        $copied = @(Get-Content -LiteralPath $record | Select-Object -Unique)
         Set-Content -LiteralPath $record -Value $copied
+        if (-not (Test-Path -LiteralPath $loader) -or -not (Test-Path -LiteralPath (Join-Path $ue4ss 'UE4SS.dll'))) { throw $blocked }
         Write-Host "Installed UE4SS ($($copied.Count) files)."
     }
 

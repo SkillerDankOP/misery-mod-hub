@@ -82,6 +82,7 @@ function HubSettings.values() end
 ---@field input { value: string?, hint: string? }?
 ---@field choices { label: string, value: any }[]? API level 5: a list to pick from instead of range.
 ---@field value any? The choice selected when the dialog opens.
+---@field instant boolean? API level 12: clicking a choice confirms it at once.
 ---@field confirm string?
 ---@field cancel string?
 ---@field onConfirm fun(value: any)?
@@ -242,6 +243,46 @@ function HubLayout.release(id) end
 function HubLayout.reserve(id, edge, share) end
 ---@param id string
 function HubLayout.unreserve(id) end
+---@param fn fun(screen: HubScreen) Runs within a frame when the inventory, a container or the pause state changes; API level 12.
+---@return { remove: fun() }
+function HubLayout.onScreen(fn) end
+
+---@alias HubTone "text"|"dim"|"heading"|"warning"|"danger"|"good"|"info"
+---@alias HubStep "small"|"body"|"heading"|"large"
+
+---@class HubViewRow
+---@field text string
+---@field tone HubTone? Default "text".
+---@field step HubStep? Text size; default is the panel's step.
+
+---@class HubViewPanelSpec: HubPanelSpec
+---@field frame boolean? false leaves out the metal frame and gives the text a shadow instead.
+---@field step HubStep? Text size of rows that name none; default "body".
+
+---@class HubViewPanel
+local HubViewPanel = {}
+---@param rows (string|HubViewRow)[] The panel's whole content; only what changed is redrawn. An empty list hides it.
+---@return boolean visible
+function HubViewPanel.show(rows) end
+function HubViewPanel.hide() end
+---@return boolean
+function HubViewPanel.visible() end
+---@return boolean allowed Whether the player's settings and the screen let the panel show now.
+function HubViewPanel.allowed() end
+---@return string? mode Next value of the panel's cycle setting.
+function HubViewPanel.cycle() end
+function HubViewPanel.remove() end
+
+---@class HubView
+local HubView = {}
+---@param spec HubViewPanelSpec
+---@return HubViewPanel
+function HubView.panel(spec) end
+---@param tone HubTone
+---@return { R: number, G: number, B: number, A: number } color Follows the player's contrast setting.
+function HubView.color(tone) end
+---@return HubTone[]
+function HubView.tones() end
 
 ---@class HubItemActionSpec
 ---@field id string
@@ -261,7 +302,7 @@ local HubActions = {}
 ---@return HubItemAction
 function HubActions.item(spec) end
 
----@alias HubEventName "load"|"respawn"|"death"|"save"|"day"|"emission"|"stat"
+---@alias HubEventName "load"|"respawn"|"death"|"save"|"day"|"emission"|"stat"|"zone"|"emissionNear"
 
 ---@class HubEvent
 ---@field slot string Loaded save slot; for save, the slot written.
@@ -272,6 +313,9 @@ function HubActions.item(spec) end
 ---@field count integer? emission: emissions survived in this save, after the new one.
 ---@field name string? stat: stat name such as "WOLF_KILLED".
 ---@field amount number? stat: amount added.
+---@field zone HubZone? zone: where the player is now; API level 12.
+---@field from HubZone? zone: where the player was before; API level 12.
+---@field left number? emissionNear: seconds until the emission, 120 or less; API level 12.
 
 ---@class HubEventHandle
 local HubEventHandle = {}
@@ -306,18 +350,45 @@ function HubDev.reload() end
 ---@return boolean opened Opens UE4SS.log in the default text editor.
 function HubDev.openLog() end
 
+---@class HubZone
+---@field kind "hub"|"base"|"zone"|"wild"
+---@field hub boolean Inside the safe hub where the traders are.
+---@field trader boolean Same as hub: every trader lives in the safe hub.
+---@field base boolean Inside one of the game's base build zones.
+---@field safe boolean hub or base: the quiet places where no zone ambience or events belong.
+---@field level string? World preset under the player, such as "L_SafeHub" or "L_Meadows04"; nil in the base bunker or out on open terrain.
+
 ---@class HubApi
 ---@field version string Hub version.
----@field api integer API level, 11 since Hub 1.14.0.
+---@field api integer API level, 12 since Hub 1.15.0.
 ---@field mod HubManifest Copy of this mod's manifest.
 ---@field language "en"|"ru"
 ---@field ui HubUI
 ---@field modal HubModal
 ---@field layout HubLayout
+---@field view HubView Panels in the game's style from plain rows of text; API level 12.
 ---@field actions HubActions Entries in the inventory item right-click menu; API level 6.
 ---@field events HubEvents Game lifecycle events hooked once by the Hub; API level 7.
 ---@field dev HubDev Mod log, hot reload and UE4SS.log for tools; API level 11.
+---@field zone fun(): HubZone? Where the player stands, from the game's own level and build zone data; API level 12.
 Hub = {}
+
+---Cheap to call often: the Hub reads the game twice a second and holds a new zone for a second at a border.
+---@return HubZone? nil when no world is loaded
+function Hub.zone() end
+
+---@class HubWorld
+---@field time number Game clock from 0 to 2400, such as 1350 for 13:30.
+---@field clock string "13:30"
+---@field night boolean 18:00 to 06:00, when the game's clock runs faster.
+---@field day integer? Day of the in-game year, 1 to 360.
+---@field weather "sunny"|"cloudy"|"rainy"|"thunder"|nil
+---@field rain number Rain strength from 0 to 1.
+---@field emission number? Seconds until the next emission; nil while the game holds its timer.
+
+---Time, weather and the emission countdown, read twice a second for every mod; API level 12.
+---@return HubWorld? nil when no world is loaded
+function Hub.world() end
 
 ---@param text string
 ---@param color { R: number, G: number, B: number, A: number? }?
