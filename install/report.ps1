@@ -13,6 +13,9 @@ $saved = Join-Path $env:LOCALAPPDATA 'MISERY\Saved'
 $pasteUrl = 'https://dpaste.com/api/v2/'
 $pasteDays = 90
 $logBudget = 60000
+$startBudget = 6000
+$crashCount = 3
+$crashFrames = 45
 
 function Test-Game([string]$path) {
     return $path -and (Test-Path -LiteralPath (Join-Path $path $executable))
@@ -60,10 +63,13 @@ function Read-Shared([string]$path) {
 
 function Get-Tail([string]$text) {
     if ($text.Length -le $logBudget) { return $text }
-    $text = $text.Substring($text.Length - $logBudget)
-    $cut = $text.IndexOf("`n")
-    if ($cut -ge 0) { $text = $text.Substring($cut + 1) }
-    return "(earlier lines cut)`n" + $text
+    $start = $text.Length - $logBudget
+    $cut = $text.IndexOf("`n", $start)
+    if ($cut -ge 0) { $start = $cut + 1 }
+    $kept = @($text.Substring(0, $start) -split "`r?`n" | Where-Object { $_ -match '\[MiseryModHub\]|\] UE4SS - v' }) -join "`n"
+    if ($kept.Length -gt $startBudget) { $kept = $kept.Substring(0, $startBudget) }
+    if ($kept) { $kept += "`n" }
+    return $kept + "(other earlier lines cut)`n" + $text.Substring($start)
 }
 
 function Test-NonAscii([string]$text) {
@@ -152,6 +158,40 @@ function Add-Section([Text.StringBuilder]$builder, [string]$title, [string]$path
     try { [void]$builder.AppendLine((Get-Tail (Read-Shared $path))) } catch { [void]$builder.AppendLine("cannot read: $($_.Exception.Message)") }
 }
 
+function Get-CrashField([string]$text, [string]$name) {
+    return [Net.WebUtility]::HtmlDecode([regex]::Match($text, "(?s)<$name>(.*?)</$name>").Groups[1].Value).Trim()
+}
+
+function Add-Crashes([Text.StringBuilder]$builder) {
+    [void]$builder.AppendLine('')
+    [void]$builder.AppendLine('===== Game crashes, newest first =====')
+    $folder = Join-Path $saved 'Crashes'
+    $files = @()
+    if (Test-Path -LiteralPath $folder -PathType Container) {
+        $files = @(Get-ChildItem -LiteralPath $folder -Recurse -Filter 'CrashContext.runtime-xml' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
+    }
+    if ($files.Count -eq 0) {
+        [void]$builder.AppendLine("no crash files in $folder")
+        return
+    }
+    foreach ($file in ($files | Select-Object -First $crashCount)) {
+        try {
+            $text = Read-Shared $file.FullName
+            $when = $file.LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss')
+            [void]$builder.AppendLine("$when, $(Get-CrashField $text 'SecondsSinceStart') seconds after the game started, out of memory: $(Get-CrashField $text 'MemoryStats\.bIsOOM')")
+            [void]$builder.AppendLine((Get-CrashField $text 'ErrorMessage'))
+            $frames = @((Get-CrashField $text 'PCallStack') -split "`r?`n" | Where-Object { $_.Trim() })
+            foreach ($frame in ($frames | Select-Object -First $crashFrames)) {
+                [void]$builder.AppendLine('  ' + ($frame.Trim() -replace '^(.+?)\s+0x[0-9a-fA-F]+\s+\+\s+([0-9a-fA-F]+)$', '$1+$2'))
+            }
+        } catch {
+            [void]$builder.AppendLine("cannot read: $($_.Exception.Message)")
+        }
+        [void]$builder.AppendLine('')
+    }
+    [void]$builder.AppendLine("crash files in total: $($files.Count)")
+}
+
 function New-Report {
     $game = Find-Game
     $steam = Get-SteamFolder
@@ -188,6 +228,7 @@ function New-Report {
     [void]$builder.AppendLine("Non-ASCII letters: game folder $(Test-NonAscii $game), Steam library $(Test-NonAscii $library), Windows user folder $(Test-NonAscii $userFolder), Hub Workshop folder $(Test-NonAscii $item)")
     Add-Section $builder 'Install log' (Join-Path $saved 'MiseryMods.hub.install.log')
     Add-Section $builder 'Last in-game Hub report' (Join-Path $saved 'MiseryMods.hub.diagnostics.txt')
+    Add-Crashes $builder
     $logs = @(Get-Ue4ssLogs $game)
     if ($logs.Count -eq 0) {
         [void]$builder.AppendLine('')

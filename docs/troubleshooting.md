@@ -53,5 +53,5 @@ Close the game and delete **%LOCALAPPDATA%\MISERY\Saved\MiseryMods.settings.txt*
 ## Reporting a bug
 Open an issue on the mod's GitHub page (linked on each mod page) or comment on the mod's Steam or Nexus Mods page. Say what happened and attach a report from the session where it happened:
 - In game, the report button under MISERY Mod Hub on the Mods page saves one with the Hub's mod list and log.
-- If the game or the Hub does not start, run **Report.cmd** from the Hub's folder. It gathers the install log, every UE4SS.log and the last in-game report into one file on your Desktop and opens it.
+- If the game crashed, or the game or the Hub does not start, run **Report.cmd** from the Hub's folder before you play again. It gathers the game's last crashes, the install log, every UE4SS.log and the last in-game report into one file on your Desktop and opens it.
 - Either way you can upload the report to dpaste.com and paste the link instead of the file. Your Windows user name and user folder are hidden first; anyone with the link can read it, and it is deleted after 90 days. Nothing is uploaded unless you say yes.
