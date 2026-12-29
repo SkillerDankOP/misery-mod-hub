@@ -215,6 +215,15 @@ function Send-Report([string]$text) {
     return $link
 }
 
+function Get-UploadProblem($failure) {
+    $answer = "$($failure.ErrorDetails.Message)" -replace '<[^>]+>', ' ' -replace '\b\d{1,3}(\.\d{1,3}){3}\b', '<ip>' -replace '\s+', ' '
+    if ($answer -match 'IP address.*blocked') { return 'dpaste.com blocks your internet address, which often happens with a VPN. Turn the VPN off and try again.' }
+    $answer = $answer.Trim()
+    if ($answer.Length -gt 300) { $answer = $answer.Substring(0, 300) }
+    if ($answer) { return "$($failure.Exception.Message) dpaste.com says: $answer" }
+    return $failure.Exception.Message
+}
+
 if ($Copy) {
     Set-Clipboard -Value ([IO.File]::ReadAllText($Copy))
     exit 0
@@ -224,7 +233,7 @@ if ($Upload) {
     try {
         $line = Send-Report (Hide-Personal ([IO.File]::ReadAllText($Upload)))
     } catch {
-        $line = "error: $($_.Exception.Message)" -replace '\s+', ' '
+        $line = "error: $(Get-UploadProblem $_)" -replace '\s+', ' '
     }
     if ($Result) { Write-Text $Result $line $false } else { Write-Output $line }
     exit 0
@@ -251,8 +260,8 @@ if (@('y', 'yes', [string][char]0x434, [string][char]0x434 + [char]0x430, [strin
         try { Set-Clipboard -Value $link; $copied = ' (copied to the clipboard)' } catch { $copied = '' }
         Write-Host "Uploaded${copied}: $link"
     } catch {
-        Write-Host "Upload failed: $($_.Exception.Message)"
-        Write-Host "Attach the file instead: $target"
+        Write-Host "Upload failed: $(Get-UploadProblem $_)"
+        Write-Host "Or copy the whole text from Notepad to pastebin.com and post that link. The file is $target"
     }
 } else {
     Write-Host "Not uploaded. Attach the file to your report: $target"
