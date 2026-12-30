@@ -9,7 +9,7 @@ local function IsKit(src)
 end
 Kit.IsKitSource = IsKit
 
-function Kit.V(o) return o ~= nil and type(o) ~= "boolean" and type(o) ~= "number" and o.IsValid ~= nil and o:IsValid() end
+function Kit.V(o) return o ~= nil and type(o) ~= "boolean" and type(o) ~= "number" and o.IsValid ~= nil and Hub.ui.valid(o) end
 local V = Kit.V
 
 local function Shared(key)

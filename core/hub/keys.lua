@@ -1,3 +1,5 @@
+local MiseryUI = require("MiseryUI")
+
 local Keys = {}
 
 local NAMES = {
@@ -55,7 +57,7 @@ local function engineKey(name)
 end
 
 local function isLocal(candidate)
-    return candidate ~= nil and candidate:IsValid() and select(2, pcall(function() return candidate:IsLocalController() end)) == true
+    return MiseryUI.valid(candidate) and select(2, pcall(function() return candidate:IsLocalController() end)) == true
 end
 
 local function gameSawKey(name)

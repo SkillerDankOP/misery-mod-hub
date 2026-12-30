@@ -1,11 +1,36 @@
 local MiseryUI = {}
 
 local function isValid(object) return object:IsValid() end
+local function marked(object, flags) return object:HasAnyInternalFlags(flags) end
+
+local LIVE_FLAGS, ANY_LIVE_FLAG, WITNESS_SECONDS = { 1, 2, 4 }, 7, 1
+local liveFlag, witness, witnessAt = 1, nil, -100
+
+local function currentLiveFlag()
+    if not witness then
+        if os.clock() - witnessAt < WITNESS_SECONDS then return nil end
+        witnessAt = os.clock()
+        local found = FindFirstOf("GameInstance")
+        if not found or not found:IsValid() then return nil end
+        witness = found
+    end
+    if marked(witness, liveFlag) then return liveFlag end
+    for _, flag in ipairs(LIVE_FLAGS) do
+        if marked(witness, flag) then
+            liveFlag = flag
+            return flag
+        end
+    end
+end
 
 local function valid(object)
     if object == nil then return false end
     local ok, result = pcall(isValid, object)
-    return ok and result == true
+    if not ok or result ~= true then return false end
+    local flag = currentLiveFlag()
+    if not flag then return true end
+    local known, live = pcall(marked, object, flag)
+    return not known or live == true or select(2, pcall(marked, object, ANY_LIVE_FLAG)) ~= true
 end
 MiseryUI.valid = valid
 
