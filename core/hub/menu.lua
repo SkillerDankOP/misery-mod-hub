@@ -1144,7 +1144,6 @@ local function openInOverlay(url)
     if not called or overlay ~= true then showAddress(url) end
 end
 
--- WHY: Lua numbers lose 64-bit Workshop ids, so the id is the digits of the Steam install folder name, kept as a string.
 local function workshopId(record)
     if record.source ~= "workshop" or type(record.folder) ~= "string" then return nil end
     return record.folder:match("[\\/](%d+)[\\/]?$")

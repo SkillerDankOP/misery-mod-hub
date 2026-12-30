@@ -12,8 +12,6 @@ local function save(stage, early)
     Settings.writeFile(Settings.dataPath(FILE), table.concat(lines, "\n") .. "\n")
 end
 
--- WHY: only a new crash report counts; a player who closes the game while it starts leaves the same marker
--- behind, and switching all mods off for that would be wrong.
 function Recovery.begin(blamed)
     local text = Settings.readStored(Settings.dataPath(FILE))
     local early = 0

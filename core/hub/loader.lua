@@ -13,8 +13,6 @@ local STOPPED_TEXT, FAILURE_LIMIT = "part of this mod stopped after repeated err
 
 local function log(message) print("[MiseryModHub] " .. message .. "\n") end
 
--- WHY: one collector serves every mod; generational minor steps took 9 ms, and per-frame manual steps
--- still paid a 5 to 13 ms atomic step per cycle, so a 300% pause keeps cycles (and their atomic steps) rare.
 collectgarbage("incremental", 300)
 local GC_MODES = { incremental = "incremental", generational = "incremental", stop = 0, restart = 0, setpause = 300, setstepmul = 100 }
 
@@ -418,8 +416,6 @@ local TRACKED = {
     "RegisterConsoleCommandGlobalHandler", "RegisterProcessConsoleExecPostHook", "RegisterCustomEvent",
 }
 
--- WHY: UE4SS writes any value a hook returns over the game function's own result, so a stopped callback returns
--- nothing; only these registrations want an answer (true drops the listener, false leaves the command to others).
 local STOPPED_ANSWER = { NotifyOnNewObject = true, RegisterConsoleCommandHandler = false, RegisterConsoleCommandGlobalHandler = false }
 
 local function breaker(record, life, name, guarded, kept)
@@ -495,8 +491,6 @@ function Loader.unload(record)
         if type(action) == "number" and pcall(CancelDelayedAction, action) then cancelled = cancelled + 1 end
     end
     log(string.format("unloaded %s: %d cleanups, %d of %d hooks, %d of %d loops", record.id, #life.cleanups, unhooked, #life.hooks, cancelled, actions))
-    -- WHY: UE4SS keeps callbacks it cannot unregister (NotifyOnNewObject, key binds), and each one held
-    -- the old mod instance through its closure; dropping the slots and lists lets the instance be collected.
     for _, slot in ipairs(life.slots) do slot.run = nil end
     life.slots, life.hooks, life.actions, life.cleanups = {}, {}, {}, {}
     record.life = nil
@@ -533,8 +527,6 @@ local function environment(record, api)
     end
     local cache, sources = {}, {}
     local function pathOf(name) return base .. "\\" .. tostring(name):gsub("%.", "\\") .. ".lua" end
-    -- WHY: Steam can replace a Workshop folder during play, and a module required after that came from the new
-    -- version; every module named in the mod's own code is read before it runs, so one session is one version.
     local function preload(text)
         for name in text:gmatch("require%s*%(?%s*[\"']([%w_%.%-/]+)[\"']") do
             local path = pathOf(name)

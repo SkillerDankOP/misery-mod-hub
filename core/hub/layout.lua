@@ -168,8 +168,6 @@ local HOLDERS = {
 }
 local DRAWN_DEPTH = 8
 
--- WHY: the game keeps an empty CheatMenuSlot over most of the left edge; counting holders that draw nothing
--- pushed every top left panel off the bottom of the screen.
 local function drawn(widget, depth)
     if not valid(widget) or not SHOWN[widget:GetVisibility()] or widget:GetRenderOpacity() <= 0 then return false end
     if depth == 0 then return true end

@@ -98,8 +98,6 @@ local function test(phase, testing)
     return write()
 end
 
--- WHY: halving alone names a mod for any crash, even one no mod causes, so a round with every mod off comes first
--- and a round with only the suspect on comes last. Dependencies come first in suspects, so a half never lacks one.
 local function advance()
     local suspects = state.suspects
     if #suspects == 0 then return finish("clean") end

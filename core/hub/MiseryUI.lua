@@ -9,8 +9,6 @@ local function valid(object)
 end
 MiseryUI.valid = valid
 
--- WHY: a closure per call is 80 bytes of shared garbage in every mod's per-frame checks; extra arguments go to
--- fn, so try(method, object) needs none.
 local function try(fn, ...)
     local ok, result = pcall(fn, ...)
     if ok then return result end
@@ -168,8 +166,6 @@ local COPIES = {
     end,
 }
 
--- WHY: UE4SS returns struct properties as live views of the object's memory, so a value kept to restore later
--- changes with the widget (a saved slot padding read back the padding a mod had added). Flat kinds are copied.
 local function structValue(object, property, kind)
     local value = try(function() return object[property] end)
     if value == nil then return nil end
@@ -336,8 +332,6 @@ local function closeNode(node, options, map)
     return result
 end
 
--- WHY: each cloned widget costs about 0.1 ms (construction and font setup dominate), so a large tree can blow a
--- frame; a stepper builds at most `budget` widgets per call, in the same order and with the same result as clone.
 function MiseryUI.cloneSteps(source, outer, options, map)
     options, map = options or {}, map or {}
     local stack, root, finished = { { source = source, flats = {} } }, nil, false

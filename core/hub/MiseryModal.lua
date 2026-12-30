@@ -252,7 +252,6 @@ function Modal.open(hud, spec)
     local ui = state.ui
     if not ui then return false end
     state.spec, state.owner = spec, nil
-    -- WHY: a modal opened from onConfirm reuses Yes/No while the mouse is still down; seeding stops that press confirming it too.
     state.edges = {}
     for key, button in pairs({ confirm = ui.map.YesButton, cancel = ui.map.NoButton }) do
         state.edges[key] = valid(button) and try(function() return button:IsPressed() end) == true
@@ -354,8 +353,6 @@ function Modal.confirm()
     return true
 end
 
--- WHY: every mod shares one dialog; scoping close, confirm and choose to the mod that opened it stops one mod's
--- cleanup (MiseryStorage closes dialogs while the inventory is shut) from closing the Hub's or another mod's dialog.
 function Modal.forOwner(owner)
     local scoped = {}
     local function mine() return Modal.isOpen() and state.owner == owner end

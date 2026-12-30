@@ -118,8 +118,6 @@ local function readWorld()
         local system = instance("BP_SaveSystem_C")
         if not system then return nil end
         if try(function() return system.FirstLoadDone end) ~= true then
-            -- WHY: FirstLoadDone stays false in a new game until its save is loaded, and its first save turns
-            -- LoadSaveGame on; the same pawn, or the next one after a death, still belongs to that game.
             local game = instance("BP_SGKGameInstance_C")
             local fresh = game and try(function() return game.LoadSaveGame end) == false
             local known = world.level == level and (world.died == true or world.pawn == pawn:GetAddress())
@@ -215,8 +213,6 @@ function Events.poll()
     end
     local respawned = false
     if world.key ~= key then
-        -- WHY: reloading the same save in game also swaps the pawn in the same world; only a death before the
-        -- swap makes it a respawn, so the death hook stays attached even when no mod listens for deaths.
         respawned = world.died == true and world.slot == slot and world.level == level
         world.died = false
         world.key, world.slot, world.level, world.pawn, world.loadedAt = key, slot, level, pawn, now

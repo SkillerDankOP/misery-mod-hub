@@ -373,7 +373,6 @@ function HubDev.openLog() end
 ---@field zone fun(): HubZone? Where the player stands, from the game's own level and build zone data; API level 12.
 Hub = {}
 
----Cheap to call often: the Hub reads the game twice a second and holds a new zone for a second at a border.
 ---@return HubZone? nil when no world is loaded
 function Hub.zone() end
 
@@ -386,7 +385,6 @@ function Hub.zone() end
 ---@field rain number Rain strength from 0 to 1.
 ---@field emission number? Seconds until the next emission; nil while the game holds its timer.
 
----Time, weather and the emission countdown, read twice a second for every mod; API level 12.
 ---@return HubWorld? nil when no world is loaded
 function Hub.world() end
 

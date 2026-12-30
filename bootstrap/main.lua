@@ -1,6 +1,5 @@
 local function log(message) print("[MiseryModHub] " .. message .. "\n") end
 
--- WHY: the Hub's status line asks players to rerun Install.cmd only when this number grows; raise it when installed copies must be replaced.
 local STARTER = 1
 
 if type(LoopInGameThreadWithDelay) ~= "function" then

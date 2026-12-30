@@ -121,8 +121,6 @@ local function buildZones(now)
     return list
 end
 
--- WHY: the game marks the safe hub by its streamed level L_SafeHub and the base by its BP_BuildZone_C boxes;
--- reading those beats any radius around a door, which went stale as soon as a base grew past it.
 local function readZone(pawn, here)
     local level, name = levelUnder(pawn, here)
     local zone = { kind = "wild", hub = false, trader = false, base = false, safe = false, level = level }
